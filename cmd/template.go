@@ -47,6 +47,14 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		return fmt.Errorf("directory %s does not contain either config.yaml or config.sh", c.Path)
 	}
 
+	if yamlErr == nil && shErr == nil {
+		fmt.Fprintf(
+			os.Stderr,
+			"WARNING: Both config.yaml and config.sh exist in directory %s. Using config.yaml.\n",
+			c.Path,
+		)
+	}
+
 	// Verify helm version
 	if err := helm.VerifyVersion(ctx); err != nil {
 		return err

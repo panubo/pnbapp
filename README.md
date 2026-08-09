@@ -157,6 +157,35 @@ additionalHelmOptions:
   # version: v3
 ```
 
+### Automatic Naming Generation (`releaseName` & `destNamespace`)
+
+If `releaseName` or `destNamespace` are omitted from `config.yaml`, `pnbapp` automatically generates them based on the directory path of the application relative to the Git repository root using a structured **three-tier system**:
+
+#### Tier 1: Apps-prefixed Layouts
+If the application path starts with `apps/` and is at least 3 directories deep:
+- Structure: `apps/<cluster>/<appProject>/<optional subdir>/<service>/`
+- Generated Name: `<optional subdir>-<service>-<appProject>`
+
+**Examples:**
+- `apps/prod/myproject/myservice/` $\rightarrow$ `myservice-myproject` (no subdirectory)
+- `apps/prod/myproject/subdir/myservice/` $\rightarrow$ `subdir-myservice-myproject` (with subdirectory)
+
+#### Tier 2: General Layered Layouts
+If the path does **not** start with `apps/` but is at least 2 directories deep inside the Git repository (e.g., `values/<cluster>/<service>/`):
+- Generated Name: `<service>-<parentdir>`
+
+**Example:**
+- `values/mycluster/mytestapp/` $\rightarrow$ `mytestapp-mycluster`
+
+#### Tier 3: Flat Layouts
+If the path is only 1 directory deep within the Git repository:
+- Generated Name: `<service>` (the directory name itself)
+
+**Example:**
+- `mytestapp/` $\rightarrow$ `mytestapp`
+
+This generated name is dynamically registered as the default `releaseName` and `destNamespace`.
+
 ### Legacy config files
 
 **Note:** This file format should not be used anymore

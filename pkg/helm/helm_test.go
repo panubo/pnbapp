@@ -107,24 +107,51 @@ func TestIsSopsFile(t *testing.T) {
 func TestGenerateDefaultName(t *testing.T) {
 	tests := []struct {
 		name         string
-		valuesDir    string
+		appDir       string
 		pathSegments []string
 		expected     string
 	}{
-		{"standard app", "apps/prod/mychart/", []string{"apps", "prod", "mychart"}, "mychart"},
 		{
-			"nested subdir",
-			"apps/prod/subdir/mychart/",
-			[]string{"apps", "prod", "subdir", "mychart"},
-			"mychart-subdir",
+			"Tier 1 Apps (standard 4 segments)",
+			"/repo/apps/prod/myproject/myservice",
+			[]string{"apps", "prod", "myproject", "myservice"},
+			"myservice-myproject",
 		},
-		{"short segments", "apps/", []string{"apps"}, "apps"},
-		{"empty valuesDir", "", nil, "default"},
+		{
+			"Tier 1 Apps (with subdir 5 segments)",
+			"/repo/apps/prod/myproject/subdir/myservice",
+			[]string{"apps", "prod", "myproject", "subdir", "myservice"},
+			"subdir-myservice-myproject",
+		},
+		{
+			"Tier 1 Apps (3 segments fallback)",
+			"/repo/apps/prod/myproject",
+			[]string{"apps", "prod", "myproject"},
+			"myproject",
+		},
+		{
+			"Tier 2 Layered (not apps prefixed)",
+			"/repo/values/mycluster/mytestapp",
+			[]string{"values", "mycluster", "mytestapp"},
+			"mytestapp-mycluster",
+		},
+		{"Tier 3 Flat (1 segment)", "/repo/mytestapp", []string{"mytestapp"}, "mytestapp"},
+		{"Fallback empty path", "/", nil, "default"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			res := GenerateDefaultName(tc.valuesDir, tc.pathSegments)
+			res, err := GenerateDefaultName(tc.appDir, tc.pathSegments)
+			if tc.name == "Fallback empty path" {
+				if err == nil {
+					t.Fatal("expected error for filesystem root, got nil")
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
 			if res != tc.expected {
 				t.Errorf("expected %q, got %q", tc.expected, res)
 			}
@@ -142,7 +169,7 @@ func TestBuildTemplateArgs(t *testing.T) {
 				return []byte("/my/git/repo"), nil
 			}
 			if name == "git" && args[3] == "--show-prefix" {
-				return []byte("apps/prod/mychart/"), nil
+				return []byte("apps/prod/myproject/mychart/"), nil
 			}
 			return nil, nil
 		},
@@ -156,7 +183,7 @@ func TestBuildTemplateArgs(t *testing.T) {
 
 	args, err := BuildTemplateArgs(
 		context.Background(),
-		"/my/git/repo/apps/prod/mychart",
+		"/my/git/repo/apps/prod/myproject/mychart",
 		cfg,
 		"1.33",
 		true,
@@ -166,13 +193,13 @@ func TestBuildTemplateArgs(t *testing.T) {
 	}
 
 	expectedArgs := []string{
-		"--namespace", "mychart",
+		"--namespace", "mychart-myproject",
 		"template",
 		"--include-crds",
 		"--skip-tests", "--devel", "--kube-version", "1.33",
 		"--version", "1.2.3",
 		"--api-versions", "monitoring.coreos.com/v1",
-		"mychart",
+		"mychart-myproject",
 		"--repo", "https://example.com/charts", "mychart",
 	}
 

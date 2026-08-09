@@ -46,40 +46,56 @@ func IsSopsFile(filePath string) bool {
 	return false
 }
 
-// GenerateDefaultName replicates the shell formula for naming namespaces/releases.
-func GenerateDefaultName(valuesDir string, pathSegments []string) string {
-	if len(pathSegments) < 2 {
-		clean := strings.ReplaceAll(valuesDir, "/", "-")
-		clean = strings.TrimSuffix(clean, "-")
-		if clean == "" {
-			return "default"
+// GenerateDefaultName replicates the naming logic for namespaces and releases.
+func GenerateDefaultName(appDir string, pathSegments []string) (string, error) {
+	// Helper to clean segments
+	cleanSegments := []string{}
+	for _, seg := range pathSegments {
+		if s := strings.TrimSpace(seg); s != "" {
+			cleanSegments = append(cleanSegments, s)
 		}
-		return clean
 	}
 
-	seg0 := pathSegments[0]
-	seg1 := pathSegments[1]
-	var seg2 string
-	if len(pathSegments) > 2 {
-		seg2 = pathSegments[2]
+	// Tier 1: Apps-prefixed layouts (starts with "apps")
+	// Expected layout: apps/<cluster>/<appProject>/[optional subdir]/<service>/
+	if len(cleanSegments) >= 3 && cleanSegments[0] == "apps" {
+		// segment index 2 is <appProject>
+		appProject := cleanSegments[2]
+		service := cleanSegments[len(cleanSegments)-1]
+
+		var optionalSubdir string
+		if len(cleanSegments) > 4 {
+			optionalSubdir = strings.Join(cleanSegments[3:len(cleanSegments)-1], "-")
+		}
+
+		if optionalSubdir != "" {
+			return optionalSubdir + "-" + service + "-" + appProject, nil
+		}
+		// If there is no subdirectory but has at least service and project
+		if len(cleanSegments) >= 4 {
+			return service + "-" + appProject, nil
+		}
+		// If only 3 segments (e.g. apps/prod/myproject/), fallback to appProject
+		return appProject, nil
 	}
 
-	prefix := seg0 + "/" + seg1 + "/" + seg2 + "/"
-
-	var rest string
-	if strings.HasPrefix(valuesDir, prefix) {
-		rest = strings.TrimPrefix(valuesDir, prefix)
-	} else {
-		rest = valuesDir
+	// Tier 2: General layered layouts (not starting with "apps" but at least 2 directories deep)
+	// e.g. values/timdev/cert-manager/
+	if len(cleanSegments) >= 2 {
+		service := cleanSegments[len(cleanSegments)-1]
+		parentDir := cleanSegments[len(cleanSegments)-2]
+		return service + "-" + parentDir, nil
 	}
-	combined := rest + seg2
 
-	combined = strings.ReplaceAll(combined, "/", "-")
-	combined = strings.TrimSuffix(combined, "-")
-	if combined == "" {
-		return "default"
+	// Tier 3: Flat layout fallback (uses the base name of the directory itself)
+	base := filepath.Base(appDir)
+	if base == "." || base == "/" || base == "" {
+		return "", fmt.Errorf(
+			"failed to generate default name: directory path %s is the filesystem root",
+			appDir,
+		)
 	}
-	return combined
+	return base, nil
 }
 
 // BuildTemplateArgs constructs the slice of command-line arguments to pass to `helm template`.
@@ -116,7 +132,11 @@ func BuildTemplateArgs(
 	// Resolve namespace
 	namespace := cfg.DestNamespace
 	if namespace == "" {
-		namespace = GenerateDefaultName(valuesDir, pathSegments)
+		var err error
+		namespace, err = GenerateDefaultName(appDir, pathSegments)
+		if err != nil {
+			return nil, err
+		}
 	}
 	args = append(args, "--namespace", namespace)
 
@@ -171,7 +191,11 @@ func BuildTemplateArgs(
 	// Release name
 	releaseName := cfg.ReleaseName
 	if releaseName == "" {
-		releaseName = GenerateDefaultName(valuesDir, pathSegments)
+		var err error
+		releaseName, err = GenerateDefaultName(appDir, pathSegments)
+		if err != nil {
+			return nil, err
+		}
 	}
 	args = append(args, releaseName)
 

@@ -263,3 +263,79 @@ NAMESPACE_INJECT="true"
 		t.Errorf("expected --namespace-inject in post-renderer-args, got %q", argStr)
 	}
 }
+
+func TestTemplateCmdRun_BothConfigsExist(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	var runStreamCalled bool
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			if name == "git" && args[3] == "--show-prefix" {
+				return []byte("apps/prod/my-yaml-app/"), nil
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			if name == "helm" && args[0] == "--namespace" && args[2] == "template" {
+				runStreamCalled = true
+				_, _ = stdout.Write([]byte("apiVersion: v1\nkind: Pod\n"))
+			}
+			return nil
+		},
+	}
+
+	tempDir := filepath.Join(t.TempDir(), "apps", "prod", "my-both-app")
+	err := os.MkdirAll(tempDir, 0700)
+	if err != nil {
+		t.Fatalf("failed to create temp app dir: %v", err)
+	}
+
+	// Write both config.yaml and config.sh
+	_ = os.WriteFile(
+		filepath.Join(tempDir, "config.yaml"),
+		[]byte("chart: my-yaml-chart\nrepoURL: https://example.com/charts\n"),
+		0600,
+	)
+	_ = os.WriteFile(
+		filepath.Join(tempDir, "config.sh"),
+		[]byte("DEPLOYMENT_NAME=legacy-app\n"),
+		0600,
+	)
+
+	// Redirect stderr to capture the warning message
+	old := os.Stderr
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+
+	cmd := &TemplateCmd{
+		Path: tempDir,
+	}
+	globals := &Globals{}
+
+	err = cmd.Run(globals)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_ = w.Close()
+	os.Stderr = old
+
+	var buf bytes.Buffer
+	_, _ = io.Copy(&buf, r)
+	output := buf.String()
+
+	if !runStreamCalled {
+		t.Fatal("expected RunStream to be called on mock runner")
+	}
+	expectedWarning := "WARNING: Both config.yaml and config.sh exist"
+	if !strings.Contains(output, expectedWarning) {
+		t.Errorf("expected output to contain warning %q, got %q", expectedWarning, output)
+	}
+}
