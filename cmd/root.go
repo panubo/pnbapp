@@ -11,5 +11,7 @@ type CLI struct {
 	Globals
 
 	Template TemplateCmd `cmd:"" help:"Performs a helm template on a pnbapp directory and outputs the templated Kubernetes manifests."`
+	Validate ValidateCmd `cmd:"" help:"Validates a pnbapp config.yaml."`
+	Schema   SchemaCmd   `cmd:"" help:"Prints the JSON Schema of the pnbapp config.yaml."`
 	Version  VersionCmd  `cmd:"" help:"Print version information."`
 }

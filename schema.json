@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/panubo/pnbapp/pkg/config/config",
+  "properties": {
+    "chart": {
+      "type": "string"
+    },
+    "repoURL": {
+      "type": "string"
+    },
+    "targetRevision": {
+      "type": "string"
+    },
+    "extraValues": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "extrasDir": {
+      "type": "boolean"
+    },
+    "releaseName": {
+      "type": "string"
+    },
+    "createNamespace": {
+      "type": "boolean"
+    },
+    "destNamespace": {
+      "type": "string"
+    },
+    "appName": {
+      "type": "string"
+    },
+    "preserveResourcesOnDeletion": {
+      "type": "boolean"
+    },
+    "additionalSyncOptions": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "autoSync": {
+      "type": "boolean"
+    },
+    "ignoreDifferences": {
+      "items": {
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "jsonPointers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "destServer": {
+      "type": "string"
+    },
+    "labels": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "annotations": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "managedNamespaceMetadata": {
+      "properties": {
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "annotations": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "additionalHelmOptions": {
+      "properties": {
+        "skipCrds": {
+          "type": "boolean"
+        },
+        "skipTests": {
+          "type": "boolean"
+        },
+        "passCredentials": {
+          "type": "boolean"
+        },
+        "skipSchemaValidation": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    }
+  },
+  "patternProperties": {
+    "^x-": {
+      "description": "Custom extension fields"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "description": "JSON Schema for pnbapp config.yaml"
+}
