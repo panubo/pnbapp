@@ -183,3 +183,54 @@ func TestBuildTemplateArgs(t *testing.T) {
 		t.Errorf("expected args %q, got %q", expectedStr, argStr)
 	}
 }
+
+func TestBuildLegacyTemplateArgs(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			return nil, nil
+		},
+	}
+
+	cfg := &config.LegacyConfig{
+		Namespace:       "custom-namespace",
+		DeploymentName:  "custom-deployment",
+		ChartVersion:    "2.0.0",
+		ChartName:       "custom-chart-name",
+		NamespaceCreate: "true",
+		NamespaceInject: "true",
+	}
+
+	args, err := BuildLegacyTemplateArgs(
+		context.Background(),
+		"/my/git/repo/apps/prod/testapp",
+		cfg,
+		"1.34",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error building legacy template args: %v", err)
+	}
+
+	expectedArgs := []string{
+		"--namespace", "custom-namespace",
+		"template",
+		"--include-crds",
+		"--release-name", "--skip-tests", "--devel", "--kube-version", "1.34",
+		"--version", "2.0.0",
+		"--api-versions", "monitoring.coreos.com/v1",
+		"custom-deployment",
+		"custom-chart-name",
+	}
+
+	argStr := strings.Join(args, " ")
+	expectedStr := strings.Join(expectedArgs, " ")
+	if argStr != expectedStr {
+		t.Errorf("expected args %q, got %q", expectedStr, argStr)
+	}
+}

@@ -20,7 +20,7 @@ import (
 
 // TemplateCmd implements the template subcommand.
 type TemplateCmd struct {
-	Path string `arg:"" optional:"" default:"." help:"Path to the pnbapp directory containing config.yaml."`
+	Path string `arg:"" optional:"" default:"." help:"Path to the pnbapp directory containing config.yaml or config.sh."`
 }
 
 // Run executes the template subcommand.
@@ -43,22 +43,8 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	_, yamlErr := os.Stat(yamlPath)
 	_, shErr := os.Stat(shPath)
 
-	if yamlErr != nil && shErr == nil {
-		fmt.Println("NOT IMPLEMENTED: Legacy config.sh is not yet supported")
-		return nil
-	}
-
-	if yamlErr != nil {
-		return fmt.Errorf("directory %s does not contain a config.yaml", c.Path)
-	}
-
-	// Parse and validate config.yaml
-	cfg, err := config.ReadFile(yamlPath)
-	if err != nil {
-		return fmt.Errorf("failed to read config: %w", err)
-	}
-	if err := cfg.Validate(); err != nil {
-		return fmt.Errorf("config validation failed: %w", err)
+	if yamlErr != nil && shErr != nil {
+		return fmt.Errorf("directory %s does not contain either config.yaml or config.sh", c.Path)
 	}
 
 	// Verify helm version
@@ -66,34 +52,90 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		return err
 	}
 
-	// Build helm arguments
-	args, err := helm.BuildTemplateArgs(ctx, c.Path, cfg, g.KubeVersion, g.Sops)
-	if err != nil {
-		return fmt.Errorf("failed to build helm template arguments: %w", err)
-	}
-
-	// Get absolute path of c.Path for APP_VALUES_PATH
+	// Get absolute path of c.Path for APP_VALUES_PATH and post-renderer
 	absPath, err := filepath.Abs(c.Path)
 	if err != nil {
 		return fmt.Errorf("failed to get absolute path for %s: %w", c.Path, err)
 	}
 
-	// Append post-renderer arguments to helm template call
 	executable, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("failed to get current executable path: %w", err)
 	}
-	args = append(
-		args,
-		"--post-renderer",
-		executable,
-		"--post-renderer-args",
-		"_post_renderer",
-		"--post-renderer-args",
-		absPath,
-	)
-	if cfg.ExtrasDir != nil && *cfg.ExtrasDir {
-		args = append(args, "--post-renderer-args", "--extras")
+
+	var args []string
+
+	if yamlErr == nil {
+		// --- Modern Config (config.yaml) ---
+		cfg, err := config.ReadFile(yamlPath)
+		if err != nil {
+			return fmt.Errorf("failed to read config: %w", err)
+		}
+		if err := cfg.Validate(); err != nil {
+			return fmt.Errorf("config validation failed: %w", err)
+		}
+
+		// Build helm arguments
+		args, err = helm.BuildTemplateArgs(ctx, c.Path, cfg, g.KubeVersion, g.Sops)
+		if err != nil {
+			return fmt.Errorf("failed to build helm template arguments: %w", err)
+		}
+
+		// Append post-renderer arguments
+		args = append(
+			args,
+			"--post-renderer",
+			executable,
+			"--post-renderer-args",
+			"_post_renderer",
+			"--post-renderer-args",
+			absPath,
+		)
+		if cfg.ExtrasDir != nil && *cfg.ExtrasDir {
+			args = append(args, "--post-renderer-args", "--extras")
+		}
+
+	} else {
+		// --- Legacy Config (config.sh) ---
+		legacyCfg, err := config.ParseLegacyConfigFile(shPath)
+		if err != nil {
+			return fmt.Errorf("failed to parse legacy config: %w", err)
+		}
+
+		// Build helm arguments
+		args, err = helm.BuildLegacyTemplateArgs(ctx, c.Path, legacyCfg, g.KubeVersion, g.Sops)
+		if err != nil {
+			return fmt.Errorf("failed to build legacy helm template arguments: %w", err)
+		}
+
+		// Resolve namespace for post-renderer
+		appName := filepath.Base(absPath)
+		appEnv := filepath.Base(filepath.Dir(absPath))
+		namespace := legacyCfg.Namespace
+		if namespace == "" {
+			namespace = appName + "-" + appEnv
+		}
+
+		// Append post-renderer arguments with legacy extensions
+		args = append(
+			args,
+			"--post-renderer",
+			executable,
+			"--post-renderer-args",
+			"_post_renderer",
+			"--post-renderer-args",
+			absPath,
+			"--post-renderer-args",
+			"--extras",
+		)
+		args = append(args, "--post-renderer-args", "--namespace="+namespace)
+
+		if legacyCfg.NamespaceCreate == "true" {
+			args = append(args, "--post-renderer-args", "--namespace-create")
+		}
+		if legacyCfg.NamespaceInject == "true" {
+			args = append(args, "--post-renderer-args", "--namespace-inject")
+		}
 	}
 
 	if g.DryRun {

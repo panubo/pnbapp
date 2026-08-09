@@ -193,3 +193,93 @@ func BuildTemplateArgs(
 
 	return args, nil
 }
+
+// BuildLegacyTemplateArgs constructs the slice of command-line arguments to pass to `helm template` for legacy config.sh.
+func BuildLegacyTemplateArgs(
+	ctx context.Context,
+	appDir string,
+	cfg *config.LegacyConfig,
+	kubeVersion string,
+	sops bool,
+) ([]string, error) {
+	// Resolve git information for repo root
+	toplevelOut, err := sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve git toplevel: %w", err)
+	}
+	repoDir := strings.TrimSpace(string(toplevelOut))
+
+	appName := filepath.Base(appDir)
+	appEnv := filepath.Base(filepath.Dir(appDir))
+
+	var args []string
+
+	// Resolve namespace
+	namespace := cfg.Namespace
+	if namespace == "" {
+		namespace = appName + "-" + appEnv
+	}
+	args = append(args, "--namespace", namespace)
+
+	// Subcommand
+	args = append(args, "template")
+
+	// Standard legacy options include crds by default
+	args = append(args, "--include-crds")
+
+	// Common helm parameters
+	if kubeVersion == "" {
+		kubeVersion = DefaultK8sVersion
+	}
+	args = append(args, "--release-name", "--skip-tests", "--devel", "--kube-version", kubeVersion)
+
+	// Values files values*.yaml
+	valuesPattern := filepath.Join(appDir, "values*.yaml")
+	valuesFiles, _ := filepath.Glob(valuesPattern)
+	for _, path := range valuesFiles {
+		if IsSopsFile(path) && sops {
+			args = append(args, "-f", "secrets://"+path)
+		} else {
+			args = append(args, "-f", path)
+		}
+	}
+
+	// Secrets files secrets*.yaml
+	secretsPattern := filepath.Join(appDir, "secrets*.yaml")
+	secretsFiles, _ := filepath.Glob(secretsPattern)
+	for _, path := range secretsFiles {
+		if sops {
+			args = append(args, "-f", "secrets://"+path)
+		} else {
+			args = append(args, "-f", path)
+		}
+	}
+
+	// Target revision / version
+	if cfg.ChartVersion != "" {
+		args = append(args, "--version", cfg.ChartVersion)
+	}
+
+	// API versions
+	for _, api := range DefaultAPIVersions {
+		args = append(args, "--api-versions", api)
+	}
+
+	// Deployment / Release name
+	deploymentName := cfg.DeploymentName
+	if deploymentName == "" {
+		deploymentName = appName + "-" + appEnv
+	}
+	args = append(args, deploymentName)
+
+	// Chart name
+	if cfg.ChartName != "" {
+		args = append(args, cfg.ChartName)
+	} else {
+		chartsDir := filepath.Join(repoDir, "charts")
+		argChartName := filepath.Join(chartsDir, appName)
+		args = append(args, argChartName)
+	}
+
+	return args, nil
+}
