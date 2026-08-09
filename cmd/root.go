@@ -1,5 +1,9 @@
 package cmd
 
+import (
+	kongcompletion "github.com/jotaen/kong-completion"
+)
+
 // Globals holds options that apply across all subcommands.
 type Globals struct {
 	DryRun  bool `name:"dryrun"  help:"Show what would be done without actually doing it."`
@@ -10,8 +14,9 @@ type Globals struct {
 type CLI struct {
 	Globals
 
-	Template TemplateCmd `cmd:"" help:"Performs a helm template on a pnbapp directory and outputs the templated Kubernetes manifests."`
-	Validate ValidateCmd `cmd:"" help:"Validates a pnbapp config.yaml."`
-	Schema   SchemaCmd   `cmd:"" help:"Prints the JSON Schema of the pnbapp config.yaml."`
-	Version  VersionCmd  `cmd:"" help:"Print version information."`
+	Template   TemplateCmd               `cmd:"" help:"Performs a helm template on a pnbapp directory and outputs the templated Kubernetes manifests."`
+	Validate   ValidateCmd               `cmd:"" help:"Validates a pnbapp config.yaml."`
+	Schema     SchemaCmd                 `cmd:"" help:"Prints the JSON Schema of the pnbapp config.yaml."`
+	Version    VersionCmd                `cmd:"" help:"Print version information."`
+	Completion kongcompletion.Completion `cmd:"" help:"Outputs shell code for initialising tab completions"                                            name:"completion"`
 }
