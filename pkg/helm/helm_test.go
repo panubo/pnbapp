@@ -1,0 +1,185 @@
+package helm
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/panubo/pnbapp/pkg/config"
+	"github.com/panubo/pnbapp/pkg/sys"
+)
+
+type MockCommandRunner struct {
+	RunFunc func(ctx context.Context, name string, args ...string) ([]byte, error)
+}
+
+func (m *MockCommandRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if m.RunFunc != nil {
+		return m.RunFunc(ctx, name, args...)
+	}
+	return nil, nil
+}
+
+func (m *MockCommandRunner) RunStream(
+	ctx context.Context,
+	stdout, stderr io.Writer,
+	stdin io.Reader,
+	name string,
+	args ...string,
+) error {
+	return nil
+}
+
+func TestVerifyVersion(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	t.Run("valid v3", func(t *testing.T) {
+		sys.Runner = &MockCommandRunner{
+			RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			},
+		}
+		err := VerifyVersion(context.Background())
+		if err != nil {
+			t.Errorf("expected no error, got %v", err)
+		}
+	})
+
+	t.Run("invalid version", func(t *testing.T) {
+		sys.Runner = &MockCommandRunner{
+			RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				return []byte(`version.BuildInfo{Version:"v4.0.0"}`), nil
+			},
+		}
+		err := VerifyVersion(context.Background())
+		if err == nil {
+			t.Error("expected error for non-v3 version")
+		}
+		if !strings.Contains(err.Error(), "only helm v3 is supported") {
+			t.Errorf("unexpected error message: %v", err)
+		}
+	})
+
+	t.Run("missing binary", func(t *testing.T) {
+		sys.Runner = &MockCommandRunner{
+			RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				return nil, errors.New("executable file not found")
+			},
+		}
+		err := VerifyVersion(context.Background())
+		if err == nil {
+			t.Error("expected error for missing helm binary")
+		}
+	})
+}
+
+func TestIsSopsFile(t *testing.T) {
+	tempDir := t.TempDir()
+
+	t.Run("sops file", func(t *testing.T) {
+		path := filepath.Join(tempDir, "sops.yaml")
+		_ = os.WriteFile(path, []byte("sops:\n  version: 3.7.3\n"), 0600)
+		if !IsSopsFile(path) {
+			t.Error("expected IsSopsFile to return true")
+		}
+	})
+
+	t.Run("standard file", func(t *testing.T) {
+		path := filepath.Join(tempDir, "normal.yaml")
+		_ = os.WriteFile(path, []byte("key: value\n"), 0600)
+		if IsSopsFile(path) {
+			t.Error("expected IsSopsFile to return false")
+		}
+	})
+
+	t.Run("non existent", func(t *testing.T) {
+		if IsSopsFile("non-existent-file.yaml") {
+			t.Error("expected IsSopsFile to return false for missing file")
+		}
+	})
+}
+
+func TestGenerateDefaultName(t *testing.T) {
+	tests := []struct {
+		name         string
+		valuesDir    string
+		pathSegments []string
+		expected     string
+	}{
+		{"standard app", "apps/prod/mychart/", []string{"apps", "prod", "mychart"}, "mychart"},
+		{
+			"nested subdir",
+			"apps/prod/subdir/mychart/",
+			[]string{"apps", "prod", "subdir", "mychart"},
+			"mychart-subdir",
+		},
+		{"short segments", "apps/", []string{"apps"}, "apps"},
+		{"empty valuesDir", "", nil, "default"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			res := GenerateDefaultName(tc.valuesDir, tc.pathSegments)
+			if res != tc.expected {
+				t.Errorf("expected %q, got %q", tc.expected, res)
+			}
+		})
+	}
+}
+
+func TestBuildTemplateArgs(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			if name == "git" && args[3] == "--show-prefix" {
+				return []byte("apps/prod/mychart/"), nil
+			}
+			return nil, nil
+		},
+	}
+
+	cfg := &config.Config{
+		Chart:          "mychart",
+		RepoURL:        "https://example.com/charts",
+		TargetRevision: "1.2.3",
+	}
+
+	args, err := BuildTemplateArgs(
+		context.Background(),
+		"/my/git/repo/apps/prod/mychart",
+		cfg,
+		"1.33",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error building template args: %v", err)
+	}
+
+	expectedArgs := []string{
+		"--namespace", "mychart",
+		"template",
+		"--include-crds",
+		"--skip-tests", "--devel", "--kube-version", "1.33",
+		"--version", "1.2.3",
+		"--api-versions", "monitoring.coreos.com/v1",
+		"mychart",
+		"--repo", "https://example.com/charts", "mychart",
+	}
+
+	// Verify all expected arguments exist
+	argStr := strings.Join(args, " ")
+	expectedStr := strings.Join(expectedArgs, " ")
+	if argStr != expectedStr {
+		t.Errorf("expected args %q, got %q", expectedStr, argStr)
+	}
+}
