@@ -181,7 +181,7 @@ func TestBuildTemplateArgs(t *testing.T) {
 		TargetRevision: "1.2.3",
 	}
 
-	args, err := BuildTemplateArgs(
+	args, _, err := BuildTemplateArgs(
 		context.Background(),
 		"/my/git/repo/apps/prod/myproject/mychart",
 		cfg,
@@ -233,7 +233,7 @@ func TestBuildLegacyTemplateArgs(t *testing.T) {
 		NamespaceInject: "true",
 	}
 
-	args, err := BuildLegacyTemplateArgs(
+	args, _, err := BuildLegacyTemplateArgs(
 		context.Background(),
 		"/my/git/repo/apps/prod/testapp",
 		cfg,

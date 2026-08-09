@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/panubo/pnbapp/pkg/config"
+	"github.com/panubo/pnbapp/pkg/sops"
 	"github.com/panubo/pnbapp/pkg/sys"
 )
 
@@ -104,18 +105,18 @@ func BuildTemplateArgs(
 	appDir string,
 	cfg *config.Config,
 	kubeVersion string,
-	sops bool,
-) ([]string, error) {
+	sopsEnabled bool,
+) ([]string, []string, error) {
 	// Resolve git information
 	toplevelOut, err := sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return nil, fmt.Errorf("failed to resolve git toplevel: %w", err)
+		return nil, nil, fmt.Errorf("failed to resolve git toplevel: %w", err)
 	}
 	repoDir := strings.TrimSpace(string(toplevelOut))
 
 	prefixOut, err := sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-prefix")
 	if err != nil {
-		return nil, fmt.Errorf("failed to resolve git relative prefix: %w", err)
+		return nil, nil, fmt.Errorf("failed to resolve git relative prefix: %w", err)
 	}
 	valuesDir := strings.TrimSpace(string(prefixOut))
 
@@ -128,6 +129,7 @@ func BuildTemplateArgs(
 	chartsDir := filepath.Join(repoDir, "charts")
 
 	var args []string
+	var tempFiles []string
 
 	// Resolve namespace
 	namespace := cfg.DestNamespace
@@ -135,7 +137,7 @@ func BuildTemplateArgs(
 		var err error
 		namespace, err = GenerateDefaultName(appDir, pathSegments)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	args = append(args, "--namespace", namespace)
@@ -168,8 +170,25 @@ func BuildTemplateArgs(
 	for _, item := range stdValues {
 		path := filepath.Join(appDir, item)
 		if _, err := os.Stat(path); err == nil {
-			if IsSopsFile(path) && sops {
-				args = append(args, "-f", "secrets://"+path)
+			if IsSopsFile(path) {
+				if sopsEnabled {
+					args = append(args, "-f", "secrets://"+path)
+				} else {
+					// --no-sops is passed! Perform fake sops cleaning!
+					cleanedData, err := sops.CleanFakeFile(path)
+					if err == nil {
+						if tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml"); err == nil {
+							_ = tmpF.Close()
+							if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
+								tempFiles = append(tempFiles, tmpF.Name())
+								args = append(args, "-f", tmpF.Name())
+								continue
+							}
+						}
+					}
+					// Fallback if cleaning fails
+					args = append(args, "-f", path)
+				}
 			} else {
 				args = append(args, "-f", path)
 			}
@@ -194,7 +213,7 @@ func BuildTemplateArgs(
 		var err error
 		releaseName, err = GenerateDefaultName(appDir, pathSegments)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	args = append(args, releaseName)
@@ -210,12 +229,15 @@ func BuildTemplateArgs(
 		// Local chart
 		localChartPath := filepath.Join(chartsDir, cfg.Chart)
 		if _, err := os.Stat(localChartPath); err != nil {
-			return nil, fmt.Errorf("target chart doesn't exist at local path: %s", localChartPath)
+			return nil, nil, fmt.Errorf(
+				"target chart doesn't exist at local path: %s",
+				localChartPath,
+			)
 		}
 		args = append(args, localChartPath)
 	}
 
-	return args, nil
+	return args, tempFiles, nil
 }
 
 // BuildLegacyTemplateArgs constructs the slice of command-line arguments to pass to `helm template` for legacy config.sh.
@@ -224,12 +246,12 @@ func BuildLegacyTemplateArgs(
 	appDir string,
 	cfg *config.LegacyConfig,
 	kubeVersion string,
-	sops bool,
-) ([]string, error) {
+	sopsEnabled bool,
+) ([]string, []string, error) {
 	// Resolve git information for repo root
 	toplevelOut, err := sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return nil, fmt.Errorf("failed to resolve git toplevel: %w", err)
+		return nil, nil, fmt.Errorf("failed to resolve git toplevel: %w", err)
 	}
 	repoDir := strings.TrimSpace(string(toplevelOut))
 
@@ -237,7 +259,7 @@ func BuildLegacyTemplateArgs(
 	appEnv := filepath.Base(filepath.Dir(appDir))
 
 	var args []string
-
+	var tempFiles []string
 	// Resolve namespace
 	namespace := cfg.Namespace
 	if namespace == "" {
@@ -261,8 +283,24 @@ func BuildLegacyTemplateArgs(
 	valuesPattern := filepath.Join(appDir, "values*.yaml")
 	valuesFiles, _ := filepath.Glob(valuesPattern)
 	for _, path := range valuesFiles {
-		if IsSopsFile(path) && sops {
-			args = append(args, "-f", "secrets://"+path)
+		if IsSopsFile(path) {
+			if sopsEnabled {
+				args = append(args, "-f", "secrets://"+path)
+			} else {
+				// --no-sops is passed! Perform fake sops cleaning!
+				cleanedData, err := sops.CleanFakeFile(path)
+				if err == nil {
+					if tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml"); err == nil {
+						_ = tmpF.Close()
+						if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
+							tempFiles = append(tempFiles, tmpF.Name())
+							args = append(args, "-f", tmpF.Name())
+							continue
+						}
+					}
+				}
+				args = append(args, "-f", path)
+			}
 		} else {
 			args = append(args, "-f", path)
 		}
@@ -272,9 +310,21 @@ func BuildLegacyTemplateArgs(
 	secretsPattern := filepath.Join(appDir, "secrets*.yaml")
 	secretsFiles, _ := filepath.Glob(secretsPattern)
 	for _, path := range secretsFiles {
-		if sops {
+		if sopsEnabled {
 			args = append(args, "-f", "secrets://"+path)
 		} else {
+			// --no-sops is passed! Perform fake sops cleaning!
+			cleanedData, err := sops.CleanFakeFile(path)
+			if err == nil {
+				if tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml"); err == nil {
+					_ = tmpF.Close()
+					if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
+						tempFiles = append(tempFiles, tmpF.Name())
+						args = append(args, "-f", tmpF.Name())
+						continue
+					}
+				}
+			}
 			args = append(args, "-f", path)
 		}
 	}
@@ -305,5 +355,5 @@ func BuildLegacyTemplateArgs(
 		args = append(args, argChartName)
 	}
 
-	return args, nil
+	return args, tempFiles, nil
 }

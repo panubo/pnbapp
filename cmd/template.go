@@ -72,6 +72,12 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	}
 
 	var args []string
+	var tempFiles []string
+	defer func() {
+		for _, f := range tempFiles {
+			_ = os.Remove(f)
+		}
+	}()
 
 	if yamlErr == nil {
 		// --- Modern Config (config.yaml) ---
@@ -83,8 +89,15 @@ func (c *TemplateCmd) Run(g *Globals) error {
 			return fmt.Errorf("config validation failed: %w", err)
 		}
 
+		if cfg.ExtrasDir != nil && *cfg.ExtrasDir {
+			fmt.Fprintln(
+				os.Stderr,
+				"WARNING: extrasDir is NOT recommend. Migrate to a extraManifests pattern within the helm chart templates.",
+			)
+		}
+
 		// Build helm arguments
-		args, err = helm.BuildTemplateArgs(ctx, c.Path, cfg, g.KubeVersion, g.Sops)
+		args, tempFiles, err = helm.BuildTemplateArgs(ctx, c.Path, cfg, g.KubeVersion, g.Sops)
 		if err != nil {
 			return fmt.Errorf("failed to build helm template arguments: %w", err)
 		}
@@ -111,7 +124,13 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		}
 
 		// Build helm arguments
-		args, err = helm.BuildLegacyTemplateArgs(ctx, c.Path, legacyCfg, g.KubeVersion, g.Sops)
+		args, tempFiles, err = helm.BuildLegacyTemplateArgs(
+			ctx,
+			c.Path,
+			legacyCfg,
+			g.KubeVersion,
+			g.Sops,
+		)
 		if err != nil {
 			return fmt.Errorf("failed to build legacy helm template arguments: %w", err)
 		}
@@ -136,6 +155,9 @@ func (c *TemplateCmd) Run(g *Globals) error {
 			"--post-renderer-args",
 			"--extras",
 		)
+		if g.Sops {
+			args = append(args, "--post-renderer-args", "--sops-extras")
+		}
 		args = append(args, "--post-renderer-args", "--namespace="+namespace)
 
 		if legacyCfg.NamespaceCreate == "true" {

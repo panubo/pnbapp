@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/panubo/pnbapp/pkg/sops"
 	"github.com/panubo/pnbapp/pkg/sys"
 	"gopkg.in/yaml.v3"
 )
@@ -19,6 +20,7 @@ type PostRendererCmd struct {
 	Namespace       string `       help:"Target namespace for manifest injection."                       name:"namespace"`
 	NamespaceCreate bool   `       help:"Whether to create the target namespace."                        name:"namespace-create"`
 	NamespaceInject bool   `       help:"Whether to inject the namespace into namespaced manifests."     name:"namespace-inject"`
+	SopsExtras      bool   `       help:"Enable SOPS decryption of extras files."                        name:"sops-extras"`
 }
 
 // Run executes the post-renderer logic.
@@ -119,12 +121,21 @@ spec: {}
 		var comment string
 
 		if isSops {
-			comment = fmt.Sprintf("# Source: helm-post-rendered.sh, %s (sops)", shortName)
-			out, err := sys.Runner.Run(context.Background(), "sops", "-d", file)
-			if err != nil {
-				return fmt.Errorf("failed to decrypt sops file %s: %w", file, err)
+			if p.SopsExtras {
+				comment = fmt.Sprintf("# Source: helm-post-rendered.sh, %s (sops)", shortName)
+				out, err := sys.Runner.Run(context.Background(), "sops", "-d", file)
+				if err != nil {
+					return fmt.Errorf("failed to decrypt sops file %s: %w", file, err)
+				}
+				content = string(out)
+			} else {
+				comment = fmt.Sprintf("# Source: helm-post-rendered.sh, %s (sops-clean)", shortName)
+				out, err := sops.CleanFakeContent(data)
+				if err != nil {
+					return fmt.Errorf("failed to perform fake sops cleaning on %s: %w", file, err)
+				}
+				content = string(out)
 			}
-			content = string(out)
 		} else {
 			comment = fmt.Sprintf("# Source: helm-post-rendered.sh, %s", shortName)
 			content = string(data)

@@ -224,7 +224,9 @@ NAMESPACE_INJECT="true"
 	cmd := &TemplateCmd{
 		Path: tempDir,
 	}
-	globals := &Globals{}
+	globals := &Globals{
+		Sops: true,
+	}
 
 	err = cmd.Run(globals)
 	if err != nil {
@@ -253,6 +255,9 @@ NAMESPACE_INJECT="true"
 	if !strings.Contains(argStr, "--post-renderer-args --extras") {
 		t.Errorf("expected --extras in post-renderer-args, got %q", argStr)
 	}
+	if !strings.Contains(argStr, "--post-renderer-args --sops-extras") {
+		t.Errorf("expected --sops-extras in post-renderer-args, got %q", argStr)
+	}
 	if !strings.Contains(argStr, "--post-renderer-args --namespace=legacy-ns") {
 		t.Errorf("expected --namespace=legacy-ns in post-renderer-args, got %q", argStr)
 	}
@@ -261,6 +266,82 @@ NAMESPACE_INJECT="true"
 	}
 	if !strings.Contains(argStr, "--post-renderer-args --namespace-inject") {
 		t.Errorf("expected --namespace-inject in post-renderer-args, got %q", argStr)
+	}
+}
+
+func TestTemplateCmdRun_LegacyExecuteNoSops(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	var runStreamCalled bool
+	var capturedArgs []string
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			if name == "helm" && args[0] == "--namespace" && args[2] == "template" {
+				runStreamCalled = true
+				capturedArgs = args
+				_, _ = stdout.Write([]byte("apiVersion: v1\nkind: Pod\n"))
+			}
+			return nil
+		},
+	}
+
+	tempDir := filepath.Join(t.TempDir(), "apps", "prod", "my-legacy-nosops-app")
+	err := os.MkdirAll(tempDir, 0700)
+	if err != nil {
+		t.Fatalf("failed to create temp app dir: %v", err)
+	}
+
+	shPath := filepath.Join(tempDir, "config.sh")
+	shContent := []byte(`
+NAMESPACE="legacy-ns"
+CHART_NAME="legacy-chart"
+`)
+	_ = os.WriteFile(shPath, shContent, 0600)
+
+	old := os.Stdout
+	r, w, _ := os.Pipe()
+	os.Stdout = w
+
+	cmd := &TemplateCmd{
+		Path: tempDir,
+	}
+	globals := &Globals{
+		Sops: false, // Disables SOPS decryption globally!
+	}
+
+	err = cmd.Run(globals)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_ = w.Close()
+	os.Stdout = old
+
+	var buf bytes.Buffer
+	_, _ = io.Copy(&buf, r)
+	output := buf.String()
+
+	if !runStreamCalled {
+		t.Fatal("expected RunStream to be called on legacy mock runner")
+	}
+	if !strings.Contains(output, "apiVersion: v1") {
+		t.Errorf("expected template streaming output, got: %q", output)
+	}
+
+	// Verify that sops-extras was NOT passed!
+	argStr := strings.Join(capturedArgs, " ")
+	if strings.Contains(argStr, "--sops-extras") {
+		t.Errorf("unexpected --sops-extras in post-renderer-args, got %q", argStr)
 	}
 }
 
@@ -335,6 +416,77 @@ func TestTemplateCmdRun_BothConfigsExist(t *testing.T) {
 		t.Fatal("expected RunStream to be called on mock runner")
 	}
 	expectedWarning := "WARNING: Both config.yaml and config.sh exist"
+	if !strings.Contains(output, expectedWarning) {
+		t.Errorf("expected output to contain warning %q, got %q", expectedWarning, output)
+	}
+}
+
+func TestTemplateCmdRun_ExtrasDirWarning(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	var runStreamCalled bool
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			if name == "git" && args[3] == "--show-prefix" {
+				return []byte("apps/prod/my-yaml-app/"), nil
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			if name == "helm" && args[0] == "--namespace" && args[2] == "template" {
+				runStreamCalled = true
+				_, _ = stdout.Write([]byte("apiVersion: v1\nkind: Pod\n"))
+			}
+			return nil
+		},
+	}
+
+	tempDir := filepath.Join(t.TempDir(), "apps", "prod", "my-extras-warning-app")
+	err := os.MkdirAll(tempDir, 0700)
+	if err != nil {
+		t.Fatalf("failed to create temp app dir: %v", err)
+	}
+
+	// Write config.yaml with extrasDir: true
+	_ = os.WriteFile(
+		filepath.Join(tempDir, "config.yaml"),
+		[]byte("chart: my-yaml-chart\nrepoURL: https://example.com/charts\nextrasDir: true\n"),
+		0600,
+	)
+
+	// Redirect stderr to capture the warning message
+	old := os.Stderr
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+
+	cmd := &TemplateCmd{
+		Path: tempDir,
+	}
+	globals := &Globals{}
+
+	err = cmd.Run(globals)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_ = w.Close()
+	os.Stderr = old
+
+	var buf bytes.Buffer
+	_, _ = io.Copy(&buf, r)
+	output := buf.String()
+
+	if !runStreamCalled {
+		t.Fatal("expected RunStream to be called on mock runner")
+	}
+	expectedWarning := "WARNING: extrasDir is NOT recommend"
 	if !strings.Contains(output, expectedWarning) {
 		t.Errorf("expected output to contain warning %q, got %q", expectedWarning, output)
 	}
