@@ -1,0 +1,194 @@
+# Panubo Application
+
+CLI tool for managing Kubernetes applications with Helm and ArgoCD.
+
+**IMPORTANT:** Only Helm v3 is supported. Additional work will be required to support post render hooks under Helm v4.
+
+## Commands
+
+**Note:** Commands tagged as "LEGACY" are expected to be removed in a future version. They are intended to support old functionality until systems are fully migrated
+
+### `pnbapp template` (NOT YET IMPLEMENTED)
+
+Performs a helm template on a pnbapp directory and outputs the templated Kubernetes manifests.
+
+### `pnbapp diff git` (NOT YET IMPLEMENTED)
+
+Perform a helm template on a pnbapp directory in the current working tree and a helm template on another git branch and diffs the manifests.
+
+### `pnbapp diff dir` (NOT YET IMPLEMENTED)
+
+Performs a helm template on two pnbapp directories and diffs the manifests.
+
+### `pnbapp install` (NOT YET IMPLEMENTED) (LEGACY)
+
+Performs a `helm upgrade --install` on a pnbapp directory.
+
+### `pnbapp validate` (NOT YET IMPLEMENTED)
+
+Validates a pnbapp config.yaml against the json schema.
+
+### `pnbapp autosync enabled|disabled` (NOT YET IMPLEMENTED)
+
+Adds or removes `autosync: false` from a pnbapp
+
+### `pnbapp migrate` (NOT YET IMPLEMENTED) (LEGACY)
+
+Converts a legacy config.sh to a config.yaml
+
+### `pnbapp update` (NOT YET IMPLEMENTED)
+
+Compares pnbapps with a reference source and updates the config.yaml and any X-base.yaml files.
+
+### `pnbapp bundle push` (NOT YET IMPLEMENTED)
+
+Bundles a directory of pnbapp directoires (plus any raw kubernetes manifests) into a OCI artifact and pushes to a configured repo.
+
+Uses a `.pnbapp-bundle.yaml` as a config.
+
+### `pnbapp bundle pull` (NOT YET IMPLEMENTED)
+
+Pulls and extracts a pnbapp bundle to a target directory.
+
+### `pnbapp bundle watch` (NOT YET IMPLEMENTED)
+
+Watches a pnbapp bundle OCI repository for updates and the triggers a bundle pull.
+
+### `pnbapp extract crds` (NOT YET IMPLEMENTED)
+
+Fetches and outputs an CRDs found in a Helm release.
+
+## pnbapp config files
+
+Every pnbapp directory MUST have a config.yaml (or legacy format config.sh) in order to be used. Below is an example config file with all supported options.
+
+```yaml
+---
+# Required. Name of the chart to deploy
+# Either the name of a local chart in the charts/ directory or the chart name in a remote registry
+chart: mychart
+
+# Optional. URL of the chart repository
+# If the repoURL isn't set we assume the chart is in the git repo in the charts/ directory
+# If set the Application will become a multi source Application
+repoURL: https://panubo-charts.storage.googleapis.com
+
+# Optional. The target version of the chart
+# Defaults to HEAD if not set
+targetRevision: 3.29.4
+
+# Optional. Extra values files to pass to helm
+# The following files are automatically passed
+# values-base.yaml, values.yaml, secrets.yaml
+# Extra values take priority over the default ones
+# The default and extra values files will be silently ignored if they are missing.
+extraValues:
+  - values-serviceaccount.yaml
+
+# Optional. If set include the extras/ dir for raw k8s manifests
+# It is recommended that extraObjects or extraManifests variables are used if the target helm chart supports them
+extrasDir: true
+
+# Optional. The Helm release name
+# If unset one will be generated based off the path to the config.yaml file
+# eg. mychart-prod (apps/prod/mychart/config.yaml), subdir-mychart-prod (apps/prod/subdir/mychart/config.yaml)
+releaseName: myrelease
+
+# Optional. Disables the `CreateNamespace=true` SyncOption and unsets the destination.namespace
+createNamespace: false
+
+# Optional. Destination namespace name
+# If unset one will be generated based off the path to the config.yaml file
+# eg. mychart-prod (apps/prod/mychart/config.yaml), subdir-mychart-prod (apps/prod/subdir/mychart/config.yaml)
+destNamespace: mynamespace
+
+# Optional. Argo application name (recommend this is left unset)
+# If unset one will be generated based off the path to the config.yaml file
+appName: my-argocd-app
+
+# Optional. Set to preserve resources if the app is deleted
+# This is desirable for charts that create CRDs
+preserveResourcesOnDeletion: true
+
+# Optional. List of additional SyncOptions
+additionalSyncOptions:
+  - ServerSideApply=true # Useful when adding CRDs which can often be very large
+
+# Optional. Disable autoSync
+autoSync: false
+
+# Optional. ArgoCD Application ignoreDifferences yaml
+# Useful to ignore a perma-diff when when a Helm chart is using a template function such as uuidv4, which generates
+# different data every time helm template is invoked.
+# See https://argo-cd.readthedocs.io/en/stable/user-guide/diffing/ for more configuration options.
+ignoreDifferences:
+  - group: core
+    kind: ConfigMap
+    name: myrelease-configmap
+    namespace: mynamespace
+    jsonPointers:
+      - /data/uuidv4-field
+      - /data/unixTimestamp-field
+
+# Optional. Change the destination server
+# Should not be used. The destination server is auto discovered via the path to config.yaml file.
+destServer: my-other-server
+
+# Optional. Map of labels to apply to the ArgoCD Application
+labels:
+  argocd.argoproj.io/team: team-a
+
+# Optional. Map of annotations to apply to the ArgoCD Application
+annotations:
+  argocd.argoproj.io/provision-date: "2025-12-15"
+
+# Optional.
+managedNamespaceMetadata:
+  labels:
+    elbv2.k8s.aws/pod-readiness-gate-inject: enabled
+  annotations: {}
+
+# Optional.
+additionalHelmOptions:
+  skipCrds: true
+  # skipTests: true # or false
+  # passCredentials: true
+  # skipSchemaValidation: true
+  # version: v3
+```
+
+### Legacy config files
+
+**Note:** This file format should not be used anymore
+
+The following are the supported variables that can be in a config.sh
+
+```bash
+ADDITIONAL_ARGS="" # Additional args to be passed to helm install|template
+CHART_NAME="" # The name of the chart to be installed eg panubo/staticsite
+CHART_REPO="" # The URL of the helm repo (NEVER ACTUALLY IMPLEMENTED)
+CHART_VERSION="" # The Helm chart version to install|template
+CONTEXT="" # The Kubernetes context to check before executing a helm install
+DEPLOYMENT_NAME="" # The Helm release name
+DOCKER_REGISTRY="" # Which docker registry to check when checking the existance of the main image before install
+IMAGE_REPO_NAME="" # ??
+IMAGE_TAG_PATH="" # The value path to inject the target tag to ie image.tag would result in `--set image.tag=$2`
+K8S_CONTEXT="" # The Kubernetes context to check before executing a helm install
+NAMESPACE="" # The target namespace for the helm install
+NAMESPACE_CREATE="" # Triggers a namespace object to be injected into the helm install|template via a post render hook
+NAMESPACE_INJECT="" # Triggers metabase.namespace be added to helm install|template via a post render hook
+```
+
+### Bundle config files
+
+(Format not yet finalised)
+
+```yaml
+---
+repo: 012345678912.dkr.ecr.ap-southeast-2.amazonaws.com/acme/control-bundle
+
+encryption:
+  sops:
+    kms_key: arn:aws:kms:ap-southeast-2:012345678912:alias/SOPS
+    encryption_context: Appliance:true,ApplianceName:control
+```

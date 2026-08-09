@@ -1,0 +1,11 @@
+scripts/
+GOLANG_CLI_SPEC.md
+
+# Local Go directories
+.gopath/
+.gomodcache/
+.gocache/
+.golangci-lint-cache/
+bin/
+pnbapp
+

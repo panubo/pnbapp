@@ -1,0 +1,18 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck     # Checks for unhandled errors
+    - govet        # Standard Go compiler diagnostic checks
+    - ineffassign  # Detects ineffectual variable assignments
+    - staticcheck  # Robust bug-finding and simplification suggestions
+    - unused       # Finds unused constants, variables, functions, and types
+    - gocritic     # Suggests idiomatic, micro-performance, and styling code improvements
+    - gosec        # Inspects code for security vulnerabilities and bad practices
+
+formatters:
+  enable:
+    - gofmt        # Standard formatting
+    - goimports    # Standard import sorting
+    - golines      # Enforces a maximum line length for files (usually 100-120 characters)
