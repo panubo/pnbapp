@@ -176,13 +176,44 @@ additionalHelmOptions:
   # version: v3
 ```
 
-### Config Scheme Validation
+### Config Schema Validation (IDE Integration)
 
-You can add the following to your config.yaml to support schema validation in your IDE
+The repository provides a pre-generated JSON Schema (`schema.json` at the root) matching our modern `config.yaml` layout. You can integrate this schema directly inside your editor to get real-time tooltips, validation, and auto-completion as you type. 
 
+All modern editors **fully support remote schema files over HTTPS** (e.g., from your GitHub raw URL), which is highly recommended as it remains portable and completely avoids relative path calculations regardless of directory depth.
+
+#### 1. Native YAML Language Server (VS Code / Neovim / Helix)
+If you are using VS Code (with the Red Hat YAML extension) or any editor configured with the standard YAML Language Server (`yaml-language-server`), simply add one of the following comments to the **very top line** of your local `config.yaml`:
+
+##### Using a Remote HTTPS URL (Recommended)
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/panubo/pnbapp/main/schema.json
 ```
-TODO: add how to support schema validation in IDE
+
+##### Using a Local Relative Path
+```yaml
+# yaml-language-server: $schema=../../../schema.json
 ```
+*(Ensure the relative path points correctly to `schema.json` in your repository root relative to your application folder).*
+
+#### 2. VS Code Workspace Settings
+Alternatively, if you prefer not to add comments to every file, you can map the schema globally inside your `.vscode/settings.json`:
+
+```json
+{
+  "yaml.schemas": {
+    "https://raw.githubusercontent.com/panubo/pnbapp/main/schema.json": "**/config.yaml"
+  }
+}
+```
+*(You can replace the remote URL with a local path `./schema.json` if preferred).*
+
+#### 3. JetBrains IDEs (IntelliJ / WebStorm / PyCharm)
+1. Go to **Settings/Preferences** $\rightarrow$ **Languages & Frameworks** $\rightarrow$ **Schemas and DTDs** $\rightarrow$ **JSON Schema Mappings**.
+2. Click **+** (Add new mapping) and name it `pnbapp config`.
+3. In **Schema file or URL**, paste either your remote URL (`https://raw.githubusercontent.com/panubo/pnbapp/main/schema.json`) or select the local path to `schema.json` in your project root.
+4. Set the **Schema version** to `JSON Schema version draft/2020-12`.
+5. Under **File path patterns**, click **+** and add `**/config.yaml`.
 
 ### Automatic Naming Generation (`releaseName` & `destNamespace`)
 
