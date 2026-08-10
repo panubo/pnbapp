@@ -8,13 +8,22 @@ CLI tool for managing Kubernetes applications with Helm and ArgoCD.
 
 **Note:** Commands tagged as "LEGACY" are expected to be removed in a future version. They are intended to support old functionality until systems are fully migrated
 
-### `pnbapp template` (NOT YET IMPLEMENTED)
+### `pnbapp template`
 
 Performs a helm template on a pnbapp directory and outputs the templated Kubernetes manifests.
+
+TODO: Add --recursive
+TODO: Add --[no-]color
+TODO: Add --output-dir
+TODO: Add --filter Kind=,Name=,Labels=,LabelValues= (multiple --filter gives OR options)
+TODO: Check that legacy config files support decrypting encrypted extras files (enabled by default)
+TODO: Allow modern config files to support decrypting encrypted extras files (disabled by default and WARN that this is not supported by ArgoCD)
 
 ### `pnbapp diff git` (NOT YET IMPLEMENTED)
 
 Perform a helm template on a pnbapp directory in the current working tree and a helm template on another git branch and diffs the manifests.
+
+TODO: add helm-diff diff output format
 
 ### `pnbapp diff dir` (NOT YET IMPLEMENTED)
 
@@ -23,6 +32,10 @@ Performs a helm template on two pnbapp directories and diffs the manifests.
 ### `pnbapp install` (NOT YET IMPLEMENTED) (LEGACY)
 
 Performs a `helm upgrade --install` on a pnbapp directory.
+
+Supports `--diff` to use helm-diff instead of upgrade, `--reinstall` pulls image.tag from the live environment to pass back in (only supported for LEGACY config format)
+
+TODO: Add x-context and x-k8s-context fields to config.yaml format to support context checking (note context checking should actually be implemented as kubectl config server checking, since context could be renamed)
 
 ### `pnbapp validate` (NOT YET IMPLEMENTED)
 
@@ -35,6 +48,8 @@ Adds or removes `autosync: false` from a pnbapp
 ### `pnbapp migrate` (NOT YET IMPLEMENTED) (LEGACY)
 
 Converts a legacy config.sh to a config.yaml
+
+TODO: include mapping to some x- fields
 
 ### `pnbapp update` (NOT YET IMPLEMENTED)
 
@@ -50,6 +65,8 @@ Uses a `.pnbapp-bundle.yaml` as a config.
 
 Pulls and extracts a pnbapp bundle to a target directory.
 
+TODO: ERROR if encryption is disabled by there are k8s secrets in the bundle (allow bypass with cli arg)
+
 ### `pnbapp bundle watch` (NOT YET IMPLEMENTED)
 
 Watches a pnbapp bundle OCI repository for updates and the triggers a bundle pull.
@@ -61,6 +78,8 @@ Fetches and outputs an CRDs found in a Helm release.
 ## pnbapp config files
 
 Every pnbapp directory MUST have a config.yaml (or legacy format config.sh) in order to be used. Below is an example config file with all supported options.
+
+TODO: document that most items are related to ArgoCD install, any options that don't directly effect the ArgoCD install should be prefixed with x-
 
 ```yaml
 ---
@@ -157,6 +176,14 @@ additionalHelmOptions:
   # version: v3
 ```
 
+### Config Scheme Validation
+
+You can add the following to your config.yaml to support schema validation in your IDE
+
+```
+TODO: add how to support schema validation in IDE
+```
+
 ### Automatic Naming Generation (`releaseName` & `destNamespace`)
 
 If `releaseName` or `destNamespace` are omitted from `config.yaml`, `pnbapp` automatically generates them based on the directory path of the application relative to the Git repository root using a structured **three-tier system**:
@@ -221,3 +248,5 @@ encryption:
     kms_key: arn:aws:kms:ap-southeast-2:012345678912:alias/SOPS
     encryption_context: Appliance:true,ApplianceName:control
 ```
+
+Note: we use the `encryption` top level key so the file doesn't look like an ecnrypted sops file
