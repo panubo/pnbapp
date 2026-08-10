@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/invopop/jsonschema"
-	"github.com/panubo/pnbapp/pkg/config"
+	"github.com/panubo/pnbapp/pkg/app"
 )
 
 // SchemaCmd implements the schema subcommand.
@@ -18,7 +18,7 @@ func (s *SchemaCmd) Run(g *Globals) error {
 		ExpandedStruct:             true,
 		RequiredFromJSONSchemaTags: true,
 	}
-	schema := r.Reflect(&config.Config{})
+	schema := r.Reflect(&app.Config{})
 	schema.Description = "JSON Schema for pnbapp config.yaml"
 
 	// Allow patternProperties for "x-" keys

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/panubo/pnbapp/pkg/config"
+	"github.com/panubo/pnbapp/pkg/app"
 	"github.com/panubo/pnbapp/pkg/sys"
 )
 
@@ -175,7 +175,7 @@ func TestBuildTemplateArgs(t *testing.T) {
 		},
 	}
 
-	cfg := &config.Config{
+	cfg := &app.Config{
 		Chart:          "mychart",
 		RepoURL:        "https://example.com/charts",
 		TargetRevision: "1.2.3",
@@ -224,7 +224,7 @@ func TestBuildLegacyTemplateArgs(t *testing.T) {
 		},
 	}
 
-	cfg := &config.LegacyConfig{
+	cfg := &app.LegacyConfig{
 		Namespace:       "custom-namespace",
 		DeploymentName:  "custom-deployment",
 		ChartVersion:    "2.0.0",

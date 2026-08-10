@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/panubo/pnbapp/pkg/config"
+	"github.com/panubo/pnbapp/pkg/app"
 	"github.com/panubo/pnbapp/pkg/sops"
 	"github.com/panubo/pnbapp/pkg/sys"
 )
@@ -103,7 +103,7 @@ func GenerateDefaultName(appDir string, pathSegments []string) (string, error) {
 func BuildTemplateArgs(
 	ctx context.Context,
 	appDir string,
-	cfg *config.Config,
+	cfg *app.Config,
 	kubeVersion string,
 	sopsEnabled bool,
 ) ([]string, []string, error) {
@@ -244,7 +244,7 @@ func BuildTemplateArgs(
 func BuildLegacyTemplateArgs(
 	ctx context.Context,
 	appDir string,
-	cfg *config.LegacyConfig,
+	cfg *app.LegacyConfig,
 	kubeVersion string,
 	sopsEnabled bool,
 ) ([]string, []string, error) {

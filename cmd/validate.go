@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/panubo/pnbapp/pkg/config"
+	"github.com/panubo/pnbapp/pkg/app"
 )
 
 // ValidateCmd implements the validate subcommand.
@@ -36,7 +36,7 @@ func (c *ValidateCmd) Run(g *Globals) error {
 		fmt.Printf("Reading and validating configuration file: %s\n", targetPath)
 	}
 
-	cfg, err := config.ReadFile(targetPath)
+	cfg, err := app.ReadFile(targetPath)
 	if err != nil {
 		return fmt.Errorf("invalid config file format: %w", err)
 	}

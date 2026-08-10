@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/panubo/pnbapp/pkg/config"
+	"github.com/panubo/pnbapp/pkg/app"
 	"github.com/panubo/pnbapp/pkg/helm"
 	"github.com/panubo/pnbapp/pkg/sys"
 )
@@ -81,7 +81,7 @@ func (c *TemplateCmd) Run(g *Globals) error {
 
 	if yamlErr == nil {
 		// --- Modern Config (config.yaml) ---
-		cfg, err := config.ReadFile(yamlPath)
+		cfg, err := app.ReadFile(yamlPath)
 		if err != nil {
 			return fmt.Errorf("failed to read config: %w", err)
 		}
@@ -118,7 +118,7 @@ func (c *TemplateCmd) Run(g *Globals) error {
 
 	} else {
 		// --- Legacy Config (config.sh) ---
-		legacyCfg, err := config.ParseLegacyConfigFile(shPath)
+		legacyCfg, err := app.ParseLegacyConfigFile(shPath)
 		if err != nil {
 			return fmt.Errorf("failed to parse legacy config: %w", err)
 		}
