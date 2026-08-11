@@ -32,21 +32,6 @@ func VerifyVersion(ctx context.Context) error {
 	return nil
 }
 
-// IsSopsFile returns true if the YAML file contains a top-level "sops" key.
-func IsSopsFile(filePath string) bool {
-	data, err := os.ReadFile(filepath.Clean(filePath))
-	if err != nil {
-		return false
-	}
-	lines := strings.Split(string(data), "\n")
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "sops:" {
-			return true
-		}
-	}
-	return false
-}
-
 // GenerateDefaultName replicates the naming logic for namespaces and releases.
 func GenerateDefaultName(appDir string, pathSegments []string) (string, error) {
 	// Helper to clean segments
@@ -170,7 +155,7 @@ func BuildTemplateArgs(
 	for _, item := range stdValues {
 		path := filepath.Join(appDir, item)
 		if _, err := os.Stat(path); err == nil {
-			if IsSopsFile(path) {
+			if sops.IsSopsFile(path) {
 				if sopsEnabled {
 					args = append(args, "-f", "secrets://"+path)
 				} else {
@@ -283,7 +268,7 @@ func BuildLegacyTemplateArgs(
 	valuesPattern := filepath.Join(appDir, "values*.yaml")
 	valuesFiles, _ := filepath.Glob(valuesPattern)
 	for _, path := range valuesFiles {
-		if IsSopsFile(path) {
+		if sops.IsSopsFile(path) {
 			if sopsEnabled {
 				args = append(args, "-f", "secrets://"+path)
 			} else {

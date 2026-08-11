@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/panubo/pnbapp/pkg/app"
+	"github.com/panubo/pnbapp/pkg/sops"
 	"github.com/panubo/pnbapp/pkg/sys"
 )
 
@@ -84,7 +85,7 @@ func TestIsSopsFile(t *testing.T) {
 	t.Run("sops file", func(t *testing.T) {
 		path := filepath.Join(tempDir, "sops.yaml")
 		_ = os.WriteFile(path, []byte("sops:\n  version: 3.7.3\n"), 0600)
-		if !IsSopsFile(path) {
+		if !sops.IsSopsFile(path) {
 			t.Error("expected IsSopsFile to return true")
 		}
 	})
@@ -92,13 +93,13 @@ func TestIsSopsFile(t *testing.T) {
 	t.Run("standard file", func(t *testing.T) {
 		path := filepath.Join(tempDir, "normal.yaml")
 		_ = os.WriteFile(path, []byte("key: value\n"), 0600)
-		if IsSopsFile(path) {
+		if sops.IsSopsFile(path) {
 			t.Error("expected IsSopsFile to return false")
 		}
 	})
 
 	t.Run("non existent", func(t *testing.T) {
-		if IsSopsFile("non-existent-file.yaml") {
+		if sops.IsSopsFile("non-existent-file.yaml") {
 			t.Error("expected IsSopsFile to return false for missing file")
 		}
 	})

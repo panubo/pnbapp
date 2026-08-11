@@ -1,0 +1,193 @@
+package cmd
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/panubo/pnbapp/pkg/app"
+	"github.com/panubo/pnbapp/pkg/sops"
+	"github.com/panubo/pnbapp/pkg/sys"
+	"gopkg.in/yaml.v3"
+)
+
+// MigrateCmd implements the "migrate" subcommand.
+type MigrateCmd struct {
+	Path string `arg:"" optional:"" default:"." help:"Path to the app directory containing config.sh."`
+}
+
+type HelmRepo struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+// Run executes the legacy to modern configuration migration.
+func (m *MigrateCmd) Run(g *Globals) error {
+	ctx := context.Background()
+
+	// Resolve absolute path of m.Path
+	appDir, err := filepath.Abs(m.Path)
+	if err != nil {
+		return fmt.Errorf("failed to get absolute path for %s: %w", m.Path, err)
+	}
+
+	shPath := filepath.Join(appDir, "config.sh")
+	yamlPath := filepath.Join(appDir, "config.yaml")
+
+	// Verify config.sh exists
+	if _, err := os.Stat(shPath); err != nil {
+		return fmt.Errorf("legacy config.sh file not found at %s: %w", shPath, err)
+	}
+
+	// Parse legacy config.sh
+	legacyCfg, err := app.ParseLegacyConfigFile(shPath)
+	if err != nil {
+		return fmt.Errorf("failed to parse legacy config: %w", err)
+	}
+
+	// Construct new modern config
+	modernCfg := &app.Config{
+		TargetRevision: legacyCfg.ChartVersion,
+		DestNamespace:  legacyCfg.Namespace,
+		ReleaseName:    legacyCfg.DeploymentName,
+		Extensions:     make(map[string]interface{}),
+	}
+
+	// CreateNamespace bool mapping
+	if legacyCfg.NamespaceCreate != "" {
+		isCreate := legacyCfg.NamespaceCreate == "true"
+		modernCfg.CreateNamespace = &isCreate
+	}
+
+	// Process CHART_NAME and local repo URL discovery
+	chartField := legacyCfg.ChartName
+	var repoName string
+
+	if idx := strings.Index(chartField, "/"); idx != -1 {
+		repoName = chartField[:idx]
+		modernCfg.Chart = chartField[idx+1:]
+	} else {
+		modernCfg.Chart = chartField
+	}
+
+	// Resolve repoURL
+	if legacyCfg.ChartName != "" && repoName != "" {
+		// Run helm repo list --output json to dynamically discover repoURL
+		out, err := sys.Runner.Run(ctx, "helm", "repo", "list", "--output", "json")
+		if err == nil {
+			var repos []HelmRepo
+			if err := json.Unmarshal(out, &repos); err == nil {
+				found := false
+				for _, r := range repos {
+					if r.Name == repoName {
+						modernCfg.RepoURL = r.URL
+						found = true
+						break
+					}
+				}
+				if !found {
+					fmt.Fprintf(
+						os.Stderr,
+						"WARNING: Helm repo %q is not added locally. Could not automatically discover repoURL.\n",
+						repoName,
+					)
+				}
+			}
+		} else {
+			fmt.Fprintln(
+				os.Stderr,
+				"WARNING: Failed to run 'helm repo list'. Could not automatically discover repoURL.",
+			)
+		}
+	}
+
+	// Check if extras/ directory exists locally
+	extrasDir := filepath.Join(appDir, "extras")
+	if info, err := os.Stat(extrasDir); err == nil && info.IsDir() {
+		hasExtras := true
+		modernCfg.ExtrasDir = &hasExtras
+
+		// Check if any YAML files inside contain sops encryption
+		files, err := filepath.Glob(filepath.Join(extrasDir, "*.yaml"))
+		if err == nil && len(files) > 0 {
+			hasSops := false
+			for _, file := range files {
+				if sops.IsSopsFile(file) {
+					hasSops = true
+					break
+				}
+			}
+			if hasSops {
+				modernCfg.Extensions["x-sops-extras"] = true
+			}
+		}
+	}
+
+	// Map remaining legacy items to migration extensions
+	if legacyCfg.NamespaceInject != "" {
+		modernCfg.Extensions["x-inject-namespace"] = legacyCfg.NamespaceInject == "true"
+	}
+
+	// Read CONTEXT / K8S_CONTEXT variables directly from the shell script
+	// Let's do a custom check for any unmapped standard keys in the script
+	sopsCleanData, err := os.ReadFile(filepath.Clean(shPath))
+	if err == nil {
+		lines := strings.Split(string(sopsCleanData), "\n")
+		for _, line := range lines {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "export ") {
+				trimmed = strings.TrimPrefix(trimmed, "export ")
+				trimmed = strings.TrimSpace(trimmed)
+			}
+			idx := strings.Index(trimmed, "=")
+			if idx == -1 {
+				continue
+			}
+			key := strings.TrimSpace(trimmed[:idx])
+			val := strings.TrimSpace(trimmed[idx+1:])
+			if (strings.HasPrefix(val, "\"") && strings.HasSuffix(val, "\"")) ||
+				(strings.HasPrefix(val, "'") && strings.HasSuffix(val, "'")) {
+				if len(val) >= 2 {
+					val = val[1 : len(val)-1]
+				}
+			}
+
+			switch key {
+			case "CONTEXT", "K8S_CONTEXT":
+				if val != "" {
+					modernCfg.Extensions["x-k8s-server"] = val
+				}
+			case "DOCKER_REGISTRY":
+				if val != "" {
+					modernCfg.Extensions["x-docker-registry"] = val
+				}
+			case "DOCKER_IMAGE":
+				if val != "" {
+					modernCfg.Extensions["x-docker-image"] = val
+				}
+			}
+		}
+	}
+
+	// Marshall back into clean config.yaml
+	marshaled, err := yaml.Marshal(modernCfg)
+	if err != nil {
+		return fmt.Errorf("failed to marshal new config.yaml: %w", err)
+	}
+
+	// Write new config.yaml
+	err = os.WriteFile(yamlPath, marshaled, 0600)
+	if err != nil {
+		return fmt.Errorf("failed to write modern config.yaml: %w", err)
+	}
+
+	fmt.Fprintf(
+		os.Stderr,
+		"[INFO] Successfully migrated legacy config.sh to modern config.yaml at %s\n",
+		yamlPath,
+	)
+	return nil
+}

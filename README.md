@@ -18,17 +18,21 @@ TODO: Add --output-dir
 TODO: Add --filter Kind=,Name=,Labels=,LabelValues= (multiple --filter gives OR options)
 TODO: Allow modern config files to support decrypting encrypted extras files (disabled by default and WARN that this is not supported by ArgoCD)
 
-### `pnbapp diff git` (NOT YET IMPLEMENTED)
+### `pnbapp diff git`
 
 Perform a helm template on a pnbapp directory in the current working tree and a helm template on another git branch and diffs the manifests.
 
 TODO: add helm-diff diff output format
 
-### `pnbapp diff dir` (NOT YET IMPLEMENTED)
+### `pnbapp diff dir`
 
 Performs a helm template on two pnbapp directories and diffs the manifests.
 
 ### `pnbapp install` (NOT YET IMPLEMENTED) (LEGACY)
+
+```
+OK lets have a go at implementing one of the most important commands `pnbapp install`. This command is a replacement of scripts/helm-install.sh. We'll need a --diff arg which will use `helm diff upgrade` and we'll need a --reinstall arg which replicates what scripts/helm-reinstall.sh does.
+```
 
 Performs a `helm upgrade --install` on a pnbapp directory.
 
@@ -36,7 +40,7 @@ Supports `--diff` to use helm-diff instead of upgrade, `--reinstall` pulls image
 
 TODO: Add x-context and x-k8s-context fields to config.yaml format to support context checking (note context checking should actually be implemented as kubectl config server checking, since context could be renamed)
 
-### `pnbapp validate` (NOT YET IMPLEMENTED)
+### `pnbapp validate`
 
 Validates a pnbapp config.yaml against the json schema.
 
@@ -44,11 +48,19 @@ Validates a pnbapp config.yaml against the json schema.
 
 Adds or removes `autosync: false` from a pnbapp
 
-### `pnbapp migrate` (NOT YET IMPLEMENTED) (LEGACY)
+### `pnbapp migrate` (LEGACY)
 
-Converts a legacy config.sh to a config.yaml
+Converts a legacy `config.sh` file into a modern, declarative `config.yaml` file within the same directory.
 
-TODO: include mapping to some x- fields
+#### Automated Migration Logic:
+1. **Chart Extraction**: Splits legacy `<repo>/<chart>` values, extracting the clean chart name.
+2. **Auto-RepoURL Discovery**: Automatically runs `helm repo list` locally to resolve and map the `<repo>` prefix to its correct remote repository `repoURL` dynamically!
+3. **Transition Extensions**: Safely maps legacy environment settings to our standardized `x-` custom migration extension properties:
+   - `NAMESPACE_INJECT` $\rightarrow$ `x-inject-namespace`
+   - `CONTEXT` / `K8S_CONTEXT` $\rightarrow$ `x-k8s-server`
+   - `DOCKER_REGISTRY` $\rightarrow$ `x-docker-registry`
+   - `DOCKER_IMAGE` $\rightarrow$ `x-docker-image`
+4. **Extras & SOPS Analysis**: Inspects local paths: if an `extras/` directory exists, sets `extrasDir: true`. If any YAML files inside `extras/` are SOPS-encrypted, automatically appends `x-sops-extras: true` to preserve decryption during migration!
 
 ### `pnbapp update` (NOT YET IMPLEMENTED)
 

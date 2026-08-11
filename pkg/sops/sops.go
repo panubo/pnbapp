@@ -60,3 +60,18 @@ func CleanFakeFile(filePath string) ([]byte, error) {
 	}
 	return CleanFakeContent(data)
 }
+
+// IsSopsFile returns true if the YAML file contains a top-level "sops" key.
+func IsSopsFile(filePath string) bool {
+	data, err := os.ReadFile(filepath.Clean(filePath))
+	if err != nil {
+		return false
+	}
+	lines := strings.Split(string(data), "\n")
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "sops:" {
+			return true
+		}
+	}
+	return false
+}

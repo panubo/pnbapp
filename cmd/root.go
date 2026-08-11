@@ -27,4 +27,5 @@ type CLI struct {
 	Completion   kongcompletion.Completion `cmd:"" help:"Outputs shell code for initialising tab completions"                                            name:"completion"`
 	PostRenderer PostRendererCmd           `cmd:"" help:"Internal post-renderer command utilized by helm."                                               name:"_post_renderer" hidden:""`
 	Diff         DiffCmd                   `cmd:"" help:"Compares templated outputs."`
+	Migrate      MigrateCmd                `cmd:"" help:"Migrates a legacy config.sh to a modern config.yaml."`
 }
