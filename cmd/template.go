@@ -116,6 +116,17 @@ func (c *TemplateCmd) Run(g *Globals) error {
 			args = append(args, "--post-renderer-args", "--extras")
 		}
 
+		// Support custom migration-phase SOPS extras decryption
+		sopsExtrasEnabled := false
+		if val, ok := cfg.Extensions["x-sops-extras"]; ok {
+			if boolVal, ok := val.(bool); ok && boolVal {
+				sopsExtrasEnabled = true
+			}
+		}
+		if sopsExtrasEnabled && g.Sops {
+			args = append(args, "--post-renderer-args", "--sops-extras")
+		}
+
 	} else {
 		// --- Legacy Config (config.sh) ---
 		legacyCfg, err := app.ParseLegacyConfigFile(shPath)

@@ -16,7 +16,6 @@ TODO: Add --recursive
 TODO: Add --[no-]color
 TODO: Add --output-dir
 TODO: Add --filter Kind=,Name=,Labels=,LabelValues= (multiple --filter gives OR options)
-TODO: Check that legacy config files support decrypting encrypted extras files (enabled by default)
 TODO: Allow modern config files to support decrypting encrypted extras files (disabled by default and WARN that this is not supported by ArgoCD)
 
 ### `pnbapp diff git` (NOT YET IMPLEMENTED)
@@ -107,6 +106,11 @@ extraValues:
 # Optional. If set include the extras/ dir for raw k8s manifests
 # It is recommended that extraObjects or extraManifests variables are used if the target helm chart supports them
 extrasDir: true
+
+# Optional. Custom migration extension. If set to true, enables SOPS decryption
+# of raw manifests inside the extras/ folder during template operations.
+# Note: ArgoCD does NOT support encrypted extras. This should be used only during migration.
+x-sops-extras: true
 
 # Optional. The Helm release name
 # If unset one will be generated based off the path to the config.yaml file
