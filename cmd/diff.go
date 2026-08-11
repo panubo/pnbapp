@@ -1,0 +1,321 @@
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/panubo/pnbapp/pkg/sys"
+)
+
+// DiffCmd holds the comparison commands.
+type DiffCmd struct {
+	Git DiffGitCmd `cmd:"" help:"Performs a diff compared to a specified git branch." name:"git"`
+	Dir DiffDirCmd `cmd:"" help:"Performs a diff compared to another directory."      name:"dir"`
+}
+
+// DiffGitCmd implements the "diff git" subcommand.
+type DiffGitCmd struct {
+	Base string `name:"base" help:"Git ref/branch to compare against." default:"main"`
+	Path string `            help:"Path to the app directory."         default:"."    arg:"" optional:""`
+}
+
+// Run executes the git diff.
+func (d *DiffGitCmd) Run(g *Globals) error {
+	if g.DryRun {
+		return fmt.Errorf("--dryrun is not supported for diff subcommands")
+	}
+
+	ctx := context.Background()
+
+	// Resolve absolute path of d.Path
+	appDir, err := filepath.Abs(d.Path)
+	if err != nil {
+		return fmt.Errorf("failed to get absolute path for %s: %w", d.Path, err)
+	}
+
+	// Resolve git top level
+	_, err = sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return fmt.Errorf("directory is not inside a git repository: %w", err)
+	}
+
+	// Resolve relative prefix from git root
+	prefixOut, err := sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-prefix")
+	if err != nil {
+		return fmt.Errorf("failed to get git relative path: %w", err)
+	}
+	relDir := strings.TrimSpace(string(prefixOut))
+
+	// Verify base ref exists in Git
+	_, err = sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--verify", d.Base)
+	if err != nil {
+		return fmt.Errorf("invalid base git ref/branch %s: %w", d.Base, err)
+	}
+
+	// Create a secure temp directory to hold the worktree
+	tmpDir, err := os.MkdirTemp("", "pnbapp-diff-*")
+	if err != nil {
+		return fmt.Errorf("failed to create temporary directory: %w", err)
+	}
+
+	// Register clean-up block
+	defer func() {
+		// Remove git worktree
+		_, _ = sys.Runner.Run(
+			context.Background(),
+			"git",
+			"-C",
+			appDir,
+			"worktree",
+			"remove",
+			"--force",
+			tmpDir,
+		)
+		// Delete temp dir
+		_ = os.RemoveAll(tmpDir)
+	}()
+
+	fmt.Fprintf(os.Stderr, "[INFO] Creating temporary worktree for base ref '%s'...\n", d.Base)
+
+	// Add detached worktree checking out d.Base
+	_, err = sys.Runner.Run(ctx, "git", "-C", appDir, "worktree", "add", "--detach", tmpDir, d.Base)
+	if err != nil {
+		return fmt.Errorf("failed to create temporary git worktree for ref %s: %w", d.Base, err)
+	}
+
+	// Target app directory inside the worktree
+	worktreeAppDir := filepath.Join(tmpDir, relDir)
+	if _, err := os.Stat(worktreeAppDir); err != nil {
+		return fmt.Errorf("directory %s does not exist on base ref %s", relDir, d.Base)
+	}
+
+	fmt.Fprintln(os.Stderr, "[INFO] Running template commands in parallel...")
+
+	var baseBuf bytes.Buffer
+	var localBuf bytes.Buffer
+	var baseErr error
+	var localErr error
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	// Goroutine A: Render Base/Worktree version
+	go func() {
+		defer wg.Done()
+		globalsBase := &Globals{
+			Sops:        g.Sops,
+			KubeVersion: g.KubeVersion,
+			Stdout:      &baseBuf,
+			Stderr:      io.Discard, // Suppress warnings/debug in base rendering
+		}
+		cmdBase := &TemplateCmd{
+			Path: worktreeAppDir,
+		}
+		baseErr = cmdBase.Run(globalsBase)
+	}()
+
+	// Goroutine B: Render Local/Working directory version
+	go func() {
+		defer wg.Done()
+		globalsLocal := &Globals{
+			Sops:        g.Sops,
+			KubeVersion: g.KubeVersion,
+			Stdout:      &localBuf,
+			Stderr:      io.Discard, // Suppress warnings/debug in local rendering
+		}
+		cmdLocal := &TemplateCmd{
+			Path: appDir,
+		}
+		localErr = cmdLocal.Run(globalsLocal)
+	}()
+
+	wg.Wait()
+
+	// Check parallel rendering errors
+	if baseErr != nil {
+		return fmt.Errorf("failed to template base ref version: %w", baseErr)
+	}
+	if localErr != nil {
+		return fmt.Errorf("failed to template local version: %w", localErr)
+	}
+
+	// Write both outputs to secure temporary files inside tmpDir to compare using system diff
+	baseOutPath := filepath.Join(tmpDir, "base_template_output.yaml")
+	localOutPath := filepath.Join(tmpDir, "local_template_output.yaml")
+
+	err = os.WriteFile(baseOutPath, baseBuf.Bytes(), 0600)
+	if err != nil {
+		return fmt.Errorf("failed to write base template output: %w", err)
+	}
+
+	err = os.WriteFile(localOutPath, localBuf.Bytes(), 0600)
+	if err != nil {
+		return fmt.Errorf("failed to write local template output: %w", err)
+	}
+
+	fmt.Fprintln(os.Stderr, "[INFO] Executing diff...")
+
+	// Execute system diff --color -u base_template_output.yaml local_template_output.yaml
+	// System diff is extremely portable and provides standard colored output
+	stdout := g.Stdout
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	stderr := g.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+
+	// #nosec G204 -- system diff is run against controlled temp files inside a secure temp directory
+	_ = sys.Runner.RunStream(
+		ctx,
+		stdout,
+		stderr,
+		nil,
+		"diff",
+		"--color",
+		"-u",
+		baseOutPath,
+		localOutPath,
+	)
+
+	return nil
+}
+
+// DiffDirCmd implements the "diff dir" subcommand.
+type DiffDirCmd struct {
+	Dir1 string `arg:"" help:"First directory to template."`
+	Dir2 string `arg:"" help:"Second directory to template."`
+}
+
+// Run executes the directory diff.
+func (d *DiffDirCmd) Run(g *Globals) error {
+	if g.DryRun {
+		return fmt.Errorf("--dryrun is not supported for diff subcommands")
+	}
+
+	ctx := context.Background()
+
+	// Resolve absolute paths
+	absDir1, err := filepath.Abs(d.Dir1)
+	if err != nil {
+		return fmt.Errorf("failed to get absolute path for %s: %w", d.Dir1, err)
+	}
+	absDir2, err := filepath.Abs(d.Dir2)
+	if err != nil {
+		return fmt.Errorf("failed to get absolute path for %s: %w", d.Dir2, err)
+	}
+
+	// Verify both exist and are directories
+	info1, err := os.Stat(absDir1)
+	if err != nil {
+		return fmt.Errorf("path %s does not exist or is inaccessible: %w", d.Dir1, err)
+	}
+	if !info1.IsDir() {
+		return fmt.Errorf("path %s is not a directory", d.Dir1)
+	}
+
+	info2, err := os.Stat(absDir2)
+	if err != nil {
+		return fmt.Errorf("path %s does not exist or is inaccessible: %w", d.Dir2, err)
+	}
+	if !info2.IsDir() {
+		return fmt.Errorf("path %s is not a directory", d.Dir2)
+	}
+
+	// Create a secure temp directory to hold the output files
+	tmpDir, err := os.MkdirTemp("", "pnbapp-diff-*")
+	if err != nil {
+		return fmt.Errorf("failed to create temporary directory: %w", err)
+	}
+	defer func() {
+		_ = os.RemoveAll(tmpDir)
+	}()
+
+	fmt.Fprintln(os.Stderr, "[INFO] Running template commands in parallel...")
+
+	var dir1Buf bytes.Buffer
+	var dir2Buf bytes.Buffer
+	var dir1Err error
+	var dir2Err error
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	// Goroutine A: Render Dir1 version
+	go func() {
+		defer wg.Done()
+		globals1 := &Globals{
+			Sops:        g.Sops,
+			KubeVersion: g.KubeVersion,
+			Stdout:      &dir1Buf,
+			Stderr:      io.Discard, // Suppress warnings/debug in rendering
+		}
+		cmd1 := &TemplateCmd{
+			Path: absDir1,
+		}
+		dir1Err = cmd1.Run(globals1)
+	}()
+
+	// Goroutine B: Render Dir2 version
+	go func() {
+		defer wg.Done()
+		globals2 := &Globals{
+			Sops:        g.Sops,
+			KubeVersion: g.KubeVersion,
+			Stdout:      &dir2Buf,
+			Stderr:      io.Discard, // Suppress warnings/debug in rendering
+		}
+		cmd2 := &TemplateCmd{
+			Path: absDir2,
+		}
+		dir2Err = cmd2.Run(globals2)
+	}()
+
+	wg.Wait()
+
+	// Check parallel rendering errors
+	if dir1Err != nil {
+		return fmt.Errorf("failed to template directory %s: %w", d.Dir1, dir1Err)
+	}
+	if dir2Err != nil {
+		return fmt.Errorf("failed to template directory %s: %w", d.Dir2, dir2Err)
+	}
+
+	// Write both outputs to secure temporary files inside tmpDir to compare using system diff
+	outPath1 := filepath.Join(tmpDir, "dir1_template_output.yaml")
+	outPath2 := filepath.Join(tmpDir, "dir2_template_output.yaml")
+
+	err = os.WriteFile(outPath1, dir1Buf.Bytes(), 0600)
+	if err != nil {
+		return fmt.Errorf("failed to write dir1 template output: %w", err)
+	}
+
+	err = os.WriteFile(outPath2, dir2Buf.Bytes(), 0600)
+	if err != nil {
+		return fmt.Errorf("failed to write dir2 template output: %w", err)
+	}
+
+	fmt.Fprintln(os.Stderr, "[INFO] Executing diff...")
+
+	// Execute system diff --color -u dir1_template_output.yaml dir2_template_output.yaml
+	stdout := g.Stdout
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	stderr := g.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+
+	// #nosec G204 -- system diff is run against controlled temp files inside a secure temp directory
+	_ = sys.Runner.RunStream(ctx, stdout, stderr, nil, "diff", "--color", "-u", outPath1, outPath2)
+
+	return nil
+}

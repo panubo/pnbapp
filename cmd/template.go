@@ -27,6 +27,15 @@ type TemplateCmd struct {
 func (c *TemplateCmd) Run(g *Globals) error {
 	ctx := context.Background()
 
+	stdout := g.Stdout
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	stderr := g.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+
 	// Verify target directory exists
 	info, err := os.Stat(c.Path)
 	if err != nil {
@@ -48,8 +57,8 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	}
 
 	if yamlErr == nil && shErr == nil {
-		fmt.Fprintf(
-			os.Stderr,
+		_, _ = fmt.Fprintf(
+			stderr,
 			"WARNING: Both config.yaml and config.sh exist in directory %s. Using config.yaml.\n",
 			c.Path,
 		)
@@ -90,8 +99,8 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		}
 
 		if cfg.ExtrasDir != nil && *cfg.ExtrasDir {
-			fmt.Fprintln(
-				os.Stderr,
+			_, _ = fmt.Fprintln(
+				stderr,
 				"WARNING: extrasDir is NOT recommend. Migrate to a extraManifests pattern within the helm chart templates.",
 			)
 		}
@@ -180,16 +189,16 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	}
 
 	if g.DryRun {
-		fmt.Fprintf(os.Stderr, "+ [Dryrun] helm %s\n", strings.Join(args, " "))
+		_, _ = fmt.Fprintf(stderr, "+ [Dryrun] helm %s\n", strings.Join(args, " "))
 		return nil
 	}
 
 	if g.Verbose {
-		fmt.Fprintf(os.Stderr, "+ helm %s\n", strings.Join(args, " "))
+		_, _ = fmt.Fprintf(stderr, "+ helm %s\n", strings.Join(args, " "))
 	}
 
 	// Run helm template streaming stdout/stderr
-	err = sys.Runner.RunStream(ctx, os.Stdout, os.Stderr, nil, "helm", args...)
+	err = sys.Runner.RunStream(ctx, stdout, stderr, nil, "helm", args...)
 	if err != nil {
 		return fmt.Errorf("helm template execution failed: %w", err)
 	}
