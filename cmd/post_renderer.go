@@ -47,7 +47,10 @@ spec: {}
 	documents := strings.Split(string(inputData), "\n---\n")
 	for _, doc := range documents {
 		trimmedDoc := strings.TrimSpace(doc)
-		if trimmedDoc == "" || trimmedDoc == "---" {
+		if strings.HasPrefix(trimmedDoc, "---") {
+			trimmedDoc = strings.TrimSpace(strings.TrimPrefix(trimmedDoc, "---"))
+		}
+		if trimmedDoc == "" {
 			continue
 		}
 
