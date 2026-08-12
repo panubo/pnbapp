@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,7 +39,8 @@ NAMESPACE_CREATE="true"
 NAMESPACE_INJECT="true"
 K8S_CONTEXT="prod-cluster"
 DOCKER_REGISTRY="registry.com"
-DOCKER_IMAGE="img-name"
+IMAGE_TAG_PATH="some-path"
+IMAGE_REPO_NAME="img-repo"
 `)
 	_ = os.WriteFile(filepath.Join(tempDir, "config.sh"), shContent, 0600)
 
@@ -82,12 +85,92 @@ DOCKER_IMAGE="img-name"
 		"x-inject-namespace: true",
 		"x-k8s-server: prod-cluster",
 		"x-docker-registry: registry.com",
-		"x-docker-image: img-name",
+		"x-image-tag-path: some-path",
+		"x-image-repo-name: img-repo",
 	}
 
 	for _, expected := range expectedProperties {
 		if !strings.Contains(yamlStr, expected) {
 			t.Errorf("expected config.yaml to contain %q, got:\n%s", expected, yamlStr)
+		}
+	}
+}
+
+func TestMigrateCmdRun_DryRun(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && len(args) >= 2 && args[0] == "repo" && args[1] == "list" {
+				return []byte(
+					`[{"name":"panubo","url":"https://panubo-charts.storage.googleapis.com"}]`,
+				), nil
+			}
+			return nil, nil
+		},
+	}
+
+	tempDir := t.TempDir()
+
+	// Write config.sh legacy format
+	shContent := []byte(`
+NAMESPACE="my-namespace"
+DEPLOYMENT_NAME="my-release"
+`)
+	_ = os.WriteFile(filepath.Join(tempDir, "config.sh"), shContent, 0600)
+
+	// Redirect stderr to capture the dryrun yaml dump
+	old := os.Stderr
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+
+	cmd := &MigrateCmd{
+		Path: tempDir,
+	}
+	globals := &Globals{
+		DryRun: true,
+	}
+
+	err := cmd.Run(globals)
+	if err != nil {
+		t.Fatalf("unexpected migration error in dry-run mode: %v", err)
+	}
+
+	_ = w.Close()
+	os.Stderr = old
+
+	var buf bytes.Buffer
+	_, _ = io.Copy(&buf, r)
+	output := buf.String()
+
+	// Verify config.yaml was NOT created on disk!
+	yamlPath := filepath.Join(tempDir, "config.yaml")
+	if _, err := os.Stat(yamlPath); err == nil {
+		t.Fatal("expected config.yaml to NOT be created under dry-run mode, but it was found")
+	}
+
+	// Verify dry-run output contains warning trace and correct mapped keys
+	if !strings.Contains(output, "+ [Dryrun] Source legacy config.sh") {
+		t.Errorf("expected dry-run source config header, got: %q", output)
+	}
+	if !strings.Contains(output, "DEPLOYMENT_NAME=\"my-release\"") {
+		t.Errorf("expected dry-run output to contain legacy config content, got: %q", output)
+	}
+	if !strings.Contains(output, "+ [Dryrun] Would write modern config.yaml") {
+		t.Errorf("expected dry-run logging header, got: %q", output)
+	}
+
+	expectedProperties := []string{
+		"chart:",
+		filepath.Base(tempDir),
+		"destNamespace: my-namespace",
+		"releaseName: my-release",
+	}
+
+	for _, expected := range expectedProperties {
+		if !strings.Contains(output, expected) {
+			t.Errorf("expected dry-run output to contain %q, got:\n%s", expected, output)
 		}
 	}
 }

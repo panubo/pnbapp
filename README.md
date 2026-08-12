@@ -53,14 +53,33 @@ Adds or removes `autosync: false` from a pnbapp
 Converts a legacy `config.sh` file into a modern, declarative `config.yaml` file within the same directory.
 
 #### Automated Migration Logic:
-1. **Chart Extraction**: Splits legacy `<repo>/<chart>` values, extracting the clean chart name.
+1. **Chart Extraction**: Splits legacy `<repo>/<chart>` values, extracting the clean chart name. If `CHART_NAME` is empty or omitted, it automatically defaults the chart to the application directory name.
 2. **Auto-RepoURL Discovery**: Automatically runs `helm repo list` locally to resolve and map the `<repo>` prefix to its correct remote repository `repoURL` dynamically!
 3. **Transition Extensions**: Safely maps legacy environment settings to our standardized `x-` custom migration extension properties:
    - `NAMESPACE_INJECT` $\rightarrow$ `x-inject-namespace`
    - `CONTEXT` / `K8S_CONTEXT` $\rightarrow$ `x-k8s-server`
    - `DOCKER_REGISTRY` $\rightarrow$ `x-docker-registry`
-   - `DOCKER_IMAGE` $\rightarrow$ `x-docker-image`
+   - `IMAGE_TAG_PATH` $\rightarrow$ `x-image-tag-path`
+   - `IMAGE_REPO_NAME` $\rightarrow$ `x-image-repo-name`
 4. **Extras & SOPS Analysis**: Inspects local paths: if an `extras/` directory exists, sets `extrasDir: true`. If any YAML files inside `extras/` are SOPS-encrypted, automatically appends `x-sops-extras: true` to preserve decryption during migration!
+
+#### Legacy to Modern Configuration Mapping:
+
+| Legacy `config.sh` Variable | Modern `config.yaml` Property | Notes & Automated Migration Logic |
+| :--- | :--- | :--- |
+| **`CHART_NAME`** | **`chart`** | **Required**. Splits `<repo>/<chart>` to extract the clean chart name. If empty, defaults to the directory name. |
+| **`CHART_REPO`** | **`repoURL`** | **Optional**. Used directly if specified; otherwise, automatically looked up locally via `helm repo list` using the `<repo>` prefix of `CHART_NAME`. |
+| **`CHART_VERSION`** | **`targetRevision`** | **Optional**. Transferred directly. |
+| **`NAMESPACE`** | **`destNamespace`** | **Optional**. Transferred directly. |
+| **`DEPLOYMENT_NAME`** | **`releaseName`** | **Optional**. Transferred directly. |
+| **`NAMESPACE_CREATE`** | **`createNamespace`** | **Optional**. Mapped directly as a boolean (`true`/`false`). |
+| **`NAMESPACE_INJECT`** | **`x-inject-namespace`** | **Extension**. Mapped directly as a boolean flag. |
+| **`CONTEXT`** / **`K8S_CONTEXT`** | **`x-k8s-server`** | **Extension**. Transferred directly as a string. |
+| **`DOCKER_REGISTRY`** | **`x-docker-registry`** | **Extension**. Transferred directly as a string. |
+| **`IMAGE_TAG_PATH`** | **`x-image-tag-path`** | **Extension**. Transferred directly as a string. |
+| **`IMAGE_REPO_NAME`** | **`x-image-repo-name`** | **Extension**. Transferred directly as a string. |
+| *(Presence of `extras/`)* | **`extrasDir`** | **Automated**. Sets to `true` if an `extras/` directory exists. |
+| *(Presence of SOPS)* | **`x-sops-extras`** | **Automated**. Sets to `true` if `extrasDir` is true and any `.yaml` files inside `extras/` are SOPS-encrypted. |
 
 ### `pnbapp update` (NOT YET IMPLEMENTED)
 
@@ -118,11 +137,6 @@ extraValues:
 # Optional. If set include the extras/ dir for raw k8s manifests
 # It is recommended that extraObjects or extraManifests variables are used if the target helm chart supports them
 extrasDir: true
-
-# Optional. Custom migration extension. If set to true, enables SOPS decryption
-# of raw manifests inside the extras/ folder during template operations.
-# Note: ArgoCD does NOT support encrypted extras. This should be used only during migration.
-x-sops-extras: true
 
 # Optional. The Helm release name
 # If unset one will be generated based off the path to the config.yaml file
@@ -190,6 +204,16 @@ additionalHelmOptions:
   # passCredentials: true
   # skipSchemaValidation: true
   # version: v3
+
+# Custom Transition/Migration Extensions
+# These are unmapped declarative properties prefixed with x- used specifically during the migration phase
+# to support older config configurations and will be deprecated in the future.
+x-sops-extras: true            # Optional. If set to true, enables SOPS decryption of raw manifests inside the extras/ folder during template operations (Not supported by ArgoCD).
+x-inject-namespace: true       # Optional. If set to true, unsets namespace-inject warning and triggers post-renderer namespace injection.
+x-k8s-server: "prod-cluster"   # Optional. Target Kubernetes context or server context.
+x-docker-registry: "ecr"       # Optional. Target Docker registry (typically "none", "ecr", or "gcr").
+x-image-tag-path: "image.tag"  # Optional. Target Docker image tag path (typically "image.tag").
+x-image-repo-name: "img-repo"  # Optional. Target Docker image repository name.
 ```
 
 ### Config Schema Validation (IDE Integration)

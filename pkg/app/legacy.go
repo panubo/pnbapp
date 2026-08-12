@@ -19,6 +19,56 @@ type LegacyConfig struct {
 	NamespaceInject string
 }
 
+// ParseShellValue strips trailing comments (while respecting quotes) and strips surrounding quotes.
+func ParseShellValue(rawVal string) string {
+	rawVal = strings.TrimSpace(rawVal)
+	if rawVal == "" {
+		return ""
+	}
+
+	var inDoubleQuotes bool
+	var inSingleQuotes bool
+	commentIdx := -1
+
+	// Iterate character by character to find where the actual comment starts (respecting quotes)
+	for i := 0; i < len(rawVal); i++ {
+		char := rawVal[i]
+		switch char {
+		case '"':
+			if !inSingleQuotes {
+				inDoubleQuotes = !inDoubleQuotes
+			}
+		case '\'':
+			if !inDoubleQuotes {
+				inSingleQuotes = !inSingleQuotes
+			}
+		case '#':
+			if !inDoubleQuotes && !inSingleQuotes {
+				// Found a comment character outside of any quotes!
+				commentIdx = i
+			}
+		}
+		if commentIdx != -1 {
+			break
+		}
+	}
+
+	// Strip the comment if found
+	if commentIdx != -1 {
+		rawVal = strings.TrimSpace(rawVal[:commentIdx])
+	}
+
+	// Now strip surrounding quotes if they are present
+	if (strings.HasPrefix(rawVal, "\"") && strings.HasSuffix(rawVal, "\"")) ||
+		(strings.HasPrefix(rawVal, "'") && strings.HasSuffix(rawVal, "'")) {
+		if len(rawVal) >= 2 {
+			rawVal = rawVal[1 : len(rawVal)-1]
+		}
+	}
+
+	return rawVal
+}
+
 // ParseLegacyConfig reads and parses shell-style variable assignments from an io.Reader.
 func ParseLegacyConfig(r io.Reader) (*LegacyConfig, error) {
 	cfg := &LegacyConfig{}
@@ -46,13 +96,7 @@ func ParseLegacyConfig(r io.Reader) (*LegacyConfig, error) {
 		key := strings.TrimSpace(line[:idx])
 		val := strings.TrimSpace(line[idx+1:])
 
-		// Strip quotes if they surround the value
-		if (strings.HasPrefix(val, "\"") && strings.HasSuffix(val, "\"")) ||
-			(strings.HasPrefix(val, "'") && strings.HasSuffix(val, "'")) {
-			if len(val) >= 2 {
-				val = val[1 : len(val)-1]
-			}
-		}
+		val = ParseShellValue(val)
 
 		switch key {
 		case "NAMESPACE":

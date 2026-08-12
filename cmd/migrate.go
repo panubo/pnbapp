@@ -28,6 +28,11 @@ type HelmRepo struct {
 func (m *MigrateCmd) Run(g *Globals) error {
 	ctx := context.Background()
 
+	stderr := g.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+
 	// Resolve absolute path of m.Path
 	appDir, err := filepath.Abs(m.Path)
 	if err != nil {
@@ -64,6 +69,10 @@ func (m *MigrateCmd) Run(g *Globals) error {
 
 	// Process CHART_NAME and local repo URL discovery
 	chartField := legacyCfg.ChartName
+	if chartField == "" {
+		// Default to the directory name if CHART_NAME is empty (legacy default!)
+		chartField = filepath.Base(appDir)
+	}
 	var repoName string
 
 	if idx := strings.Index(chartField, "/"); idx != -1 {
@@ -89,16 +98,16 @@ func (m *MigrateCmd) Run(g *Globals) error {
 					}
 				}
 				if !found {
-					fmt.Fprintf(
-						os.Stderr,
+					_, _ = fmt.Fprintf(
+						stderr,
 						"WARNING: Helm repo %q is not added locally. Could not automatically discover repoURL.\n",
 						repoName,
 					)
 				}
 			}
 		} else {
-			fmt.Fprintln(
-				os.Stderr,
+			_, _ = fmt.Fprintln(
+				stderr,
 				"WARNING: Failed to run 'helm repo list'. Could not automatically discover repoURL.",
 			)
 		}
@@ -147,13 +156,7 @@ func (m *MigrateCmd) Run(g *Globals) error {
 				continue
 			}
 			key := strings.TrimSpace(trimmed[:idx])
-			val := strings.TrimSpace(trimmed[idx+1:])
-			if (strings.HasPrefix(val, "\"") && strings.HasSuffix(val, "\"")) ||
-				(strings.HasPrefix(val, "'") && strings.HasSuffix(val, "'")) {
-				if len(val) >= 2 {
-					val = val[1 : len(val)-1]
-				}
-			}
+			val := app.ParseShellValue(strings.TrimSpace(trimmed[idx+1:]))
 
 			switch key {
 			case "CONTEXT", "K8S_CONTEXT":
@@ -164,9 +167,13 @@ func (m *MigrateCmd) Run(g *Globals) error {
 				if val != "" {
 					modernCfg.Extensions["x-docker-registry"] = val
 				}
-			case "DOCKER_IMAGE":
+			case "IMAGE_TAG_PATH":
 				if val != "" {
-					modernCfg.Extensions["x-docker-image"] = val
+					modernCfg.Extensions["x-image-tag-path"] = val
+				}
+			case "IMAGE_REPO_NAME":
+				if val != "" {
+					modernCfg.Extensions["x-image-repo-name"] = val
 				}
 			}
 		}
@@ -178,14 +185,29 @@ func (m *MigrateCmd) Run(g *Globals) error {
 		return fmt.Errorf("failed to marshal new config.yaml: %w", err)
 	}
 
+	if g.DryRun {
+		_, _ = fmt.Fprintf(stderr, "+ [Dryrun] Source legacy config.sh (%s):\n", shPath)
+		_, _ = fmt.Fprintln(stderr, "---")
+		if legacyContent, err := os.ReadFile(filepath.Clean(shPath)); err == nil {
+			_, _ = stderr.Write(legacyContent)
+		} else {
+			_, _ = fmt.Fprintf(stderr, "failed to read legacy config.sh: %v\n", err)
+		}
+		_, _ = fmt.Fprintln(stderr, "")
+		_, _ = fmt.Fprintf(stderr, "+ [Dryrun] Would write modern config.yaml to %s:\n", yamlPath)
+		_, _ = fmt.Fprintln(stderr, "---")
+		_, _ = stderr.Write(marshaled)
+		return nil
+	}
+
 	// Write new config.yaml
 	err = os.WriteFile(yamlPath, marshaled, 0600)
 	if err != nil {
 		return fmt.Errorf("failed to write modern config.yaml: %w", err)
 	}
 
-	fmt.Fprintf(
-		os.Stderr,
+	_, _ = fmt.Fprintf(
+		stderr,
 		"[INFO] Successfully migrated legacy config.sh to modern config.yaml at %s\n",
 		yamlPath,
 	)
