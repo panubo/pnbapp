@@ -572,3 +572,206 @@ x-sops-extras: true
 		t.Errorf("expected --sops-extras in post-renderer-args, got %q", argStr)
 	}
 }
+
+func TestTemplateCmdRun_XInjectNamespace(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	var runStreamCalled bool
+	var capturedArgs []string
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			if name == "git" && args[3] == "--show-prefix" {
+				return []byte("apps/prod/my-inject-app/"), nil
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			if name == "helm" && args[0] == "--namespace" && args[2] == "template" {
+				runStreamCalled = true
+				capturedArgs = args
+				_, _ = stdout.Write([]byte("apiVersion: v1\nkind: Pod\n"))
+			}
+			return nil
+		},
+	}
+
+	tempDir := filepath.Join(t.TempDir(), "apps", "prod", "my-inject-app")
+	err := os.MkdirAll(tempDir, 0700)
+	if err != nil {
+		t.Fatalf("failed to create temp app dir: %v", err)
+	}
+
+	// Write config.yaml with destNamespace: override-ns and x-inject-namespace: true
+	configContent := []byte(`
+chart: my-yaml-chart
+repoURL: https://example.com/charts
+destNamespace: override-ns
+x-inject-namespace: true
+`)
+	_ = os.WriteFile(filepath.Join(tempDir, "config.yaml"), configContent, 0600)
+
+	old := os.Stdout
+	r, w, _ := os.Pipe()
+	os.Stdout = w
+
+	cmd := &TemplateCmd{
+		Path: tempDir,
+	}
+	globals := &Globals{}
+
+	err = cmd.Run(globals)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_ = w.Close()
+	os.Stdout = old
+
+	var buf bytes.Buffer
+	_, _ = io.Copy(&buf, r)
+	output := buf.String()
+
+	if !runStreamCalled {
+		t.Fatal("expected RunStream to be called on mock runner")
+	}
+	if !strings.Contains(output, "apiVersion: v1") {
+		t.Errorf("expected template streaming output, got: %q", output)
+	}
+
+	// Verify namespace and namespace-inject WERE passed to post-renderer-args!
+	argStr := strings.Join(capturedArgs, " ")
+	if !strings.Contains(argStr, "--post-renderer-args --namespace=override-ns") {
+		t.Errorf("expected --namespace=override-ns in post-renderer-args, got %q", argStr)
+	}
+	if !strings.Contains(argStr, "--post-renderer-args --namespace-inject") {
+		t.Errorf("expected --namespace-inject in post-renderer-args, got %q", argStr)
+	}
+}
+
+func TestTemplateCmdRun_ImageTagInjections(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	var runStreamCalled bool
+	var capturedArgs []string
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			if name == "git" && args[3] == "--show-prefix" {
+				return []byte("apps/prod/my-tag-app/"), nil
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			if name == "helm" && args[0] == "--namespace" && args[2] == "template" {
+				runStreamCalled = true
+				capturedArgs = args
+				_, _ = stdout.Write([]byte("apiVersion: v1\nkind: Pod\n"))
+			}
+			return nil
+		},
+	}
+
+	tempDir := filepath.Join(t.TempDir(), "apps", "prod", "my-tag-app")
+	err := os.MkdirAll(tempDir, 0700)
+	if err != nil {
+		t.Fatalf("failed to create temp app dir: %v", err)
+	}
+
+	t.Run("Modern config - missing image tag CLI arg", func(t *testing.T) {
+		configContent := []byte(`
+chart: my-yaml-chart
+repoURL: https://example.com/charts
+x-image-tag-path: "image.tag"
+`)
+		_ = os.WriteFile(filepath.Join(tempDir, "config.yaml"), configContent, 0600)
+
+		cmd := &TemplateCmd{Path: tempDir}
+		err = cmd.Run(&Globals{})
+		if err == nil {
+			t.Fatal("expected error due to missing --image-tag, got nil")
+		}
+		if !strings.Contains(err.Error(), "--image-tag is required") {
+			t.Errorf("unexpected error message: %v", err)
+		}
+	})
+
+	t.Run("Modern config - success with image tag injection", func(t *testing.T) {
+		configContent := []byte(`
+chart: my-yaml-chart
+repoURL: https://example.com/charts
+x-image-tag-path: "image.tag"
+`)
+		_ = os.WriteFile(filepath.Join(tempDir, "config.yaml"), configContent, 0600)
+
+		cmd := &TemplateCmd{
+			Path:     tempDir,
+			ImageTag: "v1.2.3-tag",
+		}
+		runStreamCalled = false
+		err = cmd.Run(&Globals{})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if !runStreamCalled {
+			t.Fatal("expected RunStream to be called")
+		}
+		argStr := strings.Join(capturedArgs, " ")
+		if !strings.Contains(argStr, "--set image.tag=v1.2.3-tag") {
+			t.Errorf("expected --set image.tag=v1.2.3-tag in helm arguments, got %q", argStr)
+		}
+	})
+
+	t.Run("Legacy config - missing image tag CLI arg", func(t *testing.T) {
+		// Delete config.yaml so it falls back to legacy config.sh
+		_ = os.Remove(filepath.Join(tempDir, "config.yaml"))
+
+		shContent := []byte(`
+CHART_NAME="panubo/staticsite"
+IMAGE_TAG_PATH="image.tag"
+`)
+		_ = os.WriteFile(filepath.Join(tempDir, "config.sh"), shContent, 0600)
+
+		cmd := &TemplateCmd{Path: tempDir}
+		err = cmd.Run(&Globals{})
+		if err == nil {
+			t.Fatal("expected error due to missing --image-tag, got nil")
+		}
+		if !strings.Contains(err.Error(), "--image-tag is required") {
+			t.Errorf("unexpected error message: %v", err)
+		}
+	})
+
+	t.Run("Legacy config - success with image tag injection", func(t *testing.T) {
+		cmd := &TemplateCmd{
+			Path:     tempDir,
+			ImageTag: "v1.2.3-legacy",
+		}
+		runStreamCalled = false
+		err = cmd.Run(&Globals{})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if !runStreamCalled {
+			t.Fatal("expected RunStream to be called")
+		}
+		argStr := strings.Join(capturedArgs, " ")
+		if !strings.Contains(argStr, "--set image.tag=v1.2.3-legacy") {
+			t.Errorf("expected --set image.tag=v1.2.3-legacy in helm arguments, got %q", argStr)
+		}
+	})
+}

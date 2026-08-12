@@ -12,11 +12,20 @@ CLI tool for managing Kubernetes applications with Helm and ArgoCD.
 
 Performs a helm template on a pnbapp directory and outputs the templated Kubernetes manifests.
 
+#### Config Keys affecting Helm Template Arguments:
+- **`chart`**: Maps to the target Helm chart name or local charts directory path.
+- **`repoURL`**: Maps to the remote Helm repository URL. If specified, triggers remote multi-source chart templating; if omitted, un-prefixed charts are assumed to be local.
+- **`targetRevision`**: Maps to the Helm `--version` argument (defaults to HEAD).
+- **`releaseName`**: Maps to the core Helm release name argument (falls back to an automatically generated name based on the directory path relative to repository root).
+- **`destNamespace`**: Maps to the Helm `--namespace` argument (falls back to an automatically generated namespace based on the directory path relative to repository root).
+- **`extraValues`**: Maps to additional `-f <file>` values files passed to Helm.
+- **`extrasDir`**: If set to `true`, includes raw Kubernetes manifests inside the `extras/` folder, appending them to the Helm stream via the post-renderer.
+- **`x-sops-extras`**: Transition extension. If set to `true` (and global `--sops` is active), enables decryption of encrypted manifests inside the `extras/` folder by appending `--sops-extras` to the post-renderer.
+
 TODO: Add --recursive
 TODO: Add --[no-]color
 TODO: Add --output-dir
 TODO: Add --filter Kind=,Name=,Labels=,LabelValues= (multiple --filter gives OR options)
-TODO: Allow modern config files to support decrypting encrypted extras files (disabled by default and WARN that this is not supported by ArgoCD)
 
 ### `pnbapp diff git`
 
@@ -37,8 +46,6 @@ OK lets have a go at implementing one of the most important commands `pnbapp ins
 Performs a `helm upgrade --install` on a pnbapp directory.
 
 Supports `--diff` to use helm-diff instead of upgrade, `--reinstall` pulls image.tag from the live environment to pass back in (only supported for LEGACY config format)
-
-TODO: Add x-context and x-k8s-context fields to config.yaml format to support context checking (note context checking should actually be implemented as kubectl config server checking, since context could be renamed)
 
 ### `pnbapp validate`
 

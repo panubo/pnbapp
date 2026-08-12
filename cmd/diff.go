@@ -21,8 +21,9 @@ type DiffCmd struct {
 
 // DiffGitCmd implements the "diff git" subcommand.
 type DiffGitCmd struct {
-	Base string `name:"base" help:"Git ref/branch to compare against." default:"main"`
-	Path string `            help:"Path to the app directory."         default:"."    arg:"" optional:""`
+	Base     string `name:"base"      help:"Git ref/branch to compare against." default:"main"`
+	Path     string `                 help:"Path to the app directory."         default:"."    arg:"" optional:""`
+	ImageTag string `name:"image-tag" help:"Docker image tag to inject."`
 }
 
 // Run executes the git diff.
@@ -115,7 +116,8 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 			Stderr:      io.Discard, // Suppress warnings/debug in base rendering
 		}
 		cmdBase := &TemplateCmd{
-			Path: worktreeAppDir,
+			Path:     worktreeAppDir,
+			ImageTag: d.ImageTag,
 		}
 		baseErr = cmdBase.Run(globalsBase)
 	}()
@@ -130,7 +132,8 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 			Stderr:      io.Discard, // Suppress warnings/debug in local rendering
 		}
 		cmdLocal := &TemplateCmd{
-			Path: appDir,
+			Path:     appDir,
+			ImageTag: d.ImageTag,
 		}
 		localErr = cmdLocal.Run(globalsLocal)
 	}()
@@ -190,8 +193,9 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 
 // DiffDirCmd implements the "diff dir" subcommand.
 type DiffDirCmd struct {
-	Dir1 string `arg:"" help:"First directory to template."`
-	Dir2 string `arg:"" help:"Second directory to template."`
+	Dir1     string `arg:"" help:"First directory to template."`
+	Dir2     string `arg:"" help:"Second directory to template."`
+	ImageTag string `       help:"Docker image tag to inject."   name:"image-tag"`
 }
 
 // Run executes the directory diff.
@@ -258,7 +262,8 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 			Stderr:      io.Discard, // Suppress warnings/debug in rendering
 		}
 		cmd1 := &TemplateCmd{
-			Path: absDir1,
+			Path:     absDir1,
+			ImageTag: d.ImageTag,
 		}
 		dir1Err = cmd1.Run(globals1)
 	}()
@@ -273,7 +278,8 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 			Stderr:      io.Discard, // Suppress warnings/debug in rendering
 		}
 		cmd2 := &TemplateCmd{
-			Path: absDir2,
+			Path:     absDir2,
+			ImageTag: d.ImageTag,
 		}
 		dir2Err = cmd2.Run(globals2)
 	}()

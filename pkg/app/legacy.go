@@ -17,6 +17,7 @@ type LegacyConfig struct {
 	ChartName       string
 	NamespaceCreate string
 	NamespaceInject string
+	ImageTagPath    string
 }
 
 // ParseShellValue strips trailing comments (while respecting quotes) and strips surrounding quotes.
@@ -111,6 +112,8 @@ func ParseLegacyConfig(r io.Reader) (*LegacyConfig, error) {
 			cfg.NamespaceCreate = val
 		case "NAMESPACE_INJECT":
 			cfg.NamespaceInject = val
+		case "IMAGE_TAG_PATH":
+			cfg.ImageTagPath = val
 		}
 	}
 

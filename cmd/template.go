@@ -20,7 +20,8 @@ import (
 
 // TemplateCmd implements the template subcommand.
 type TemplateCmd struct {
-	Path string `arg:"" optional:"" default:"." help:"Path to the pnbapp directory containing config.yaml or config.sh."`
+	Path     string `arg:"" optional:"" default:"." help:"Path to the pnbapp directory containing config.yaml or config.sh."`
+	ImageTag string `                               help:"Docker image tag to inject."                                       name:"image-tag"`
 }
 
 // Run executes the template subcommand.
@@ -111,6 +112,16 @@ func (c *TemplateCmd) Run(g *Globals) error {
 			return fmt.Errorf("failed to build helm template arguments: %w", err)
 		}
 
+		// Handle x-image-tag-path check
+		if val, ok := cfg.Extensions["x-image-tag-path"]; ok {
+			if imageTagPath, ok := val.(string); ok && imageTagPath != "" {
+				if c.ImageTag == "" {
+					return fmt.Errorf("--image-tag is required when x-image-tag-path is configured")
+				}
+				args = append(args, "--set", fmt.Sprintf("%s=%s", imageTagPath, c.ImageTag))
+			}
+		}
+
 		// Append post-renderer arguments
 		args = append(
 			args,
@@ -136,6 +147,41 @@ func (c *TemplateCmd) Run(g *Globals) error {
 			args = append(args, "--post-renderer-args", "--sops-extras")
 		}
 
+		// Support custom migration-phase namespace injection
+		injectNamespaceEnabled := false
+		if val, ok := cfg.Extensions["x-inject-namespace"]; ok {
+			if boolVal, ok := val.(bool); ok && boolVal {
+				injectNamespaceEnabled = true
+			}
+		}
+		if injectNamespaceEnabled {
+			// Resolve namespace for post-renderer mapping
+			namespace := cfg.DestNamespace
+			if namespace == "" {
+				repoDirOut, err := sys.Runner.Run(
+					ctx,
+					"git",
+					"-C",
+					c.Path,
+					"rev-parse",
+					"--show-toplevel",
+				)
+				if err == nil {
+					repoDir := strings.TrimSpace(string(repoDirOut))
+					relPath, err := filepath.Rel(repoDir, absPath)
+					if err == nil {
+						trimmed := strings.TrimSuffix(filepath.ToSlash(relPath), "/")
+						pathSegments := strings.Split(trimmed, "/")
+						namespace, _ = helm.GenerateDefaultName(absPath, pathSegments)
+					}
+				}
+			}
+			if namespace != "" {
+				args = append(args, "--post-renderer-args", "--namespace="+namespace)
+			}
+			args = append(args, "--post-renderer-args", "--namespace-inject")
+		}
+
 	} else {
 		// --- Legacy Config (config.sh) ---
 		legacyCfg, err := app.ParseLegacyConfigFile(shPath)
@@ -153,6 +199,14 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		)
 		if err != nil {
 			return fmt.Errorf("failed to build legacy helm template arguments: %w", err)
+		}
+
+		// Handle IMAGE_TAG_PATH check for legacy configuration
+		if legacyCfg.ImageTagPath != "" {
+			if c.ImageTag == "" {
+				return fmt.Errorf("--image-tag is required when IMAGE_TAG_PATH is configured")
+			}
+			args = append(args, "--set", fmt.Sprintf("%s=%s", legacyCfg.ImageTagPath, c.ImageTag))
 		}
 
 		// Resolve namespace for post-renderer

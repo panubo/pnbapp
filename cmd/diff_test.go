@@ -274,3 +274,99 @@ func TestDiffDirCmdRun_DryRun(t *testing.T) {
 		t.Errorf("unexpected error: %v", err)
 	}
 }
+
+func TestDiffGitCmdRun_ImageTagPropagation(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	var capturedCommands []string
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			capturedCommands = append(capturedCommands, name+" "+strings.Join(args, " "))
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" {
+				if args[2] == "rev-parse" && args[3] == "--show-toplevel" {
+					return []byte("/my/git/repo"), nil
+				}
+				if args[2] == "rev-parse" && args[3] == "--show-prefix" {
+					return []byte("apps/prod/test-app/"), nil
+				}
+				if args[2] == "rev-parse" && args[3] == "--verify" {
+					return []byte("abcdef123456"), nil
+				}
+				if args[2] == "worktree" && args[3] == "add" {
+					targetDir := filepath.Join(args[5], "apps/prod/test-app")
+					_ = os.MkdirAll(targetDir, 0700)
+					_ = os.WriteFile(
+						filepath.Join(targetDir, "config.yaml"),
+						[]byte(
+							"chart: mychart\nrepoURL: https://example.com/charts\nx-image-tag-path: image.tag\n",
+						),
+						0600,
+					)
+				}
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			capturedCommands = append(capturedCommands, name+" "+strings.Join(args, " "))
+			if name == "helm" {
+				_, _ = stdout.Write([]byte("apiVersion: v1\nkind: Pod\n"))
+			}
+			return nil
+		},
+	}
+
+	tempDir := filepath.Join(t.TempDir(), "apps", "prod", "test-app")
+	_ = os.MkdirAll(tempDir, 0700)
+	_ = os.WriteFile(
+		filepath.Join(tempDir, "config.yaml"),
+		[]byte(
+			"chart: mychart\nrepoURL: https://example.com/charts\nx-image-tag-path: image.tag\n",
+		),
+		0600,
+	)
+
+	t.Run("Missing image tag flag triggers error", func(t *testing.T) {
+		cmd := &DiffGitCmd{
+			Base: "main",
+			Path: tempDir,
+		}
+		err := cmd.Run(&Globals{})
+		if err == nil {
+			t.Fatal("expected error due to missing --image-tag, got nil")
+		}
+		if !strings.Contains(err.Error(), "--image-tag is required") {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("Supplying image tag propagates successfully", func(t *testing.T) {
+		cmd := &DiffGitCmd{
+			Base:     "main",
+			Path:     tempDir,
+			ImageTag: "v1.5.0-diff",
+		}
+		capturedCommands = nil
+		err := cmd.Run(&Globals{})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Verify --set image.tag=v1.5.0-diff was passed
+		helmSetPassed := false
+		for _, c := range capturedCommands {
+			if strings.Contains(c, "--set image.tag=v1.5.0-diff") {
+				helmSetPassed = true
+			}
+		}
+		if !helmSetPassed {
+			t.Errorf(
+				"expected --set image.tag=v1.5.0-diff to be passed to helm, got: %v",
+				capturedCommands,
+			)
+		}
+	})
+}
