@@ -775,3 +775,84 @@ IMAGE_TAG_PATH="image.tag"
 		}
 	})
 }
+
+func TestTemplateCmdColorFlags(t *testing.T) {
+	// Test AfterApply and flag conflicts
+	t.Run("Conflicts", func(t *testing.T) {
+		cmd := &TemplateCmd{
+			Colour: boolPtr(true),
+			Color:  boolPtr(false),
+		}
+		err := cmd.AfterApply()
+		if err == nil {
+			t.Fatal("expected error when both --colour and --color are set")
+		}
+		if !strings.Contains(err.Error(), "cannot specify both") {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("Color true alias", func(t *testing.T) {
+		cmd := &TemplateCmd{
+			Color: boolPtr(true),
+		}
+		err := cmd.AfterApply()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if cmd.Colour == nil || !*cmd.Colour {
+			t.Errorf("expected Colour to be true, got %v", cmd.Colour)
+		}
+	})
+
+	t.Run("Color false alias", func(t *testing.T) {
+		cmd := &TemplateCmd{
+			Color: boolPtr(false),
+		}
+		err := cmd.AfterApply()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if cmd.Colour == nil || *cmd.Colour {
+			t.Errorf("expected Colour to be false, got %v", cmd.Colour)
+		}
+	})
+
+	t.Run("isColorEnabled override", func(t *testing.T) {
+		cmd := &TemplateCmd{
+			Colour: boolPtr(true),
+		}
+		// Since override is true, it should return true even if stdout is not a terminal
+		var buf bytes.Buffer
+		if !cmd.isColorEnabled(&buf) {
+			t.Error("expected color to be enabled via flag override")
+		}
+
+		cmd = &TemplateCmd{
+			Colour: boolPtr(false),
+		}
+		// Even if stdout is a terminal, if override is false, it should return false
+		if cmd.isColorEnabled(&buf) {
+			t.Error("expected color to be disabled via flag override")
+		}
+	})
+}
+
+func TestColorizeYAML(t *testing.T) {
+	var buf bytes.Buffer
+	err := colorizeYAML(&buf, "apiVersion: v1\nkind: Pod")
+	if err != nil {
+		t.Fatalf("unexpected error from colorizeYAML: %v", err)
+	}
+
+	output := buf.String()
+	// Chroma colorizes with ANSI escape codes if using terminal formatters.
+	// For example, monokai theme on terminal will output escape sequences like "\x1b[38;5;...m".
+	if !strings.Contains(output, "\x1b[") {
+		t.Errorf("expected ANSI escape sequences in colorized output, got %q", output)
+	}
+}
+
+func boolPtr(b bool) *bool {
+	return &b
+}

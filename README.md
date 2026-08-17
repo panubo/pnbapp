@@ -22,8 +22,10 @@ Performs a helm template on a pnbapp directory and outputs the templated Kuberne
 - **`extrasDir`**: If set to `true`, includes raw Kubernetes manifests inside the `extras/` folder, appending them to the Helm stream via the post-renderer.
 - **`x-sops-extras`**: Transition extension. If set to `true` (and global `--sops` is active), enables decryption of encrypted manifests inside the `extras/` folder by appending `--sops-extras` to the post-renderer.
 
+#### Command Flags:
+- **`--[no-]colour` / `--[no-]color`**: Enable or disable colorized output using Chroma. Override default terminal and pipe detection.
+
 TODO: Add --recursive
-TODO: Add --[no-]color
 TODO: Add --output-dir
 TODO: Add --filter Kind=,Name=,Labels=,LabelValues= (multiple --filter gives OR options)
 

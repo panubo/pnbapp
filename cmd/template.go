@@ -1,15 +1,21 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/alecthomas/chroma/v3/formatters"
+	"github.com/alecthomas/chroma/v3/lexers"
+	"github.com/alecthomas/chroma/v3/styles"
 	"github.com/panubo/pnbapp/pkg/app"
 	"github.com/panubo/pnbapp/pkg/helm"
 	"github.com/panubo/pnbapp/pkg/sys"
+	"golang.org/x/term"
 )
 
 // NOTE TO DEVELOPERS:
@@ -22,6 +28,19 @@ import (
 type TemplateCmd struct {
 	Path     string `arg:"" optional:"" default:"." help:"Path to the pnbapp directory containing config.yaml or config.sh."`
 	ImageTag string `                               help:"Docker image tag to inject."                                       name:"image-tag"`
+	Colour   *bool  `                               help:"Enable or disable colorized output."                                                negatable:""`
+	Color    *bool  `                               help:"Enable or disable colorized output (alias)."                                        negatable:""`
+}
+
+// AfterApply processes flags after they have been parsed.
+func (c *TemplateCmd) AfterApply() error {
+	if c.Colour != nil && c.Color != nil {
+		return fmt.Errorf("cannot specify both --colour and --color")
+	}
+	if c.Color != nil {
+		c.Colour = c.Color
+	}
+	return nil
 }
 
 // Run executes the template subcommand.
@@ -252,10 +271,86 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	}
 
 	// Run helm template streaming stdout/stderr
-	err = sys.Runner.RunStream(ctx, stdout, stderr, nil, "helm", args...)
+	colorEnabled := c.isColorEnabled(stdout)
+
+	templateOut := stdout
+	var buf bytes.Buffer
+	if colorEnabled {
+		templateOut = &buf
+	}
+
+	err = sys.Runner.RunStream(ctx, templateOut, stderr, nil, "helm", args...)
 	if err != nil {
 		return fmt.Errorf("helm template execution failed: %w", err)
 	}
 
+	if colorEnabled {
+		err = colorizeYAML(stdout, buf.String())
+		if err != nil {
+			return fmt.Errorf("failed to colorize output: %w", err)
+		}
+	}
+
 	return nil
+}
+
+func isTerminal(w io.Writer) bool {
+	if f, ok := w.(*os.File); ok {
+		return term.IsTerminal(int(f.Fd()))
+	}
+	return false
+}
+
+func (c *TemplateCmd) isColorEnabled(stdout io.Writer) bool {
+	// 1. Explicit override flag
+	if c.Colour != nil {
+		return *c.Colour
+	}
+
+	// 2. Check if the writer is a terminal (if not, e.g. attached to a pipe, disable color)
+	if !isTerminal(stdout) {
+		return false
+	}
+
+	// 3. Environment variable overrides
+	if _, ok := os.LookupEnv("NO_COLOR"); ok {
+		return false
+	}
+	if os.Getenv("TERM") == "dumb" {
+		return false
+	}
+
+	return true
+}
+
+func colorizeYAML(w io.Writer, code string) error {
+	lexer := lexers.Get("yaml")
+	if lexer == nil {
+		lexer = lexers.Fallback
+	}
+
+	style := styles.Get("monokai")
+	if style == nil {
+		style = styles.Fallback
+	}
+
+	formatterName := "terminal"
+	colorterm := os.Getenv("COLORTERM")
+	if colorterm == "truecolor" || colorterm == "24bit" {
+		formatterName = "terminal16m"
+	} else if strings.Contains(strings.ToLower(os.Getenv("TERM")), "256color") {
+		formatterName = "terminal256"
+	}
+
+	formatter := formatters.Get(formatterName)
+	if formatter == nil {
+		formatter = formatters.Fallback
+	}
+
+	iterator, err := lexer.Tokenise(nil, code)
+	if err != nil {
+		return err
+	}
+
+	return formatter.Format(w, style, iterator)
 }
