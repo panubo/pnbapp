@@ -2,9 +2,19 @@ package sys
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"strings"
+	"time"
 )
+
+// Verbose controls whether command execution details and timing are printed.
+var Verbose bool
+
+// VerboseWriter specifies where verbose output is written (defaults to os.Stderr).
+var VerboseWriter io.Writer = os.Stderr
 
 // CommandRunner defines the interface for running system processes.
 type CommandRunner interface {
@@ -23,9 +33,24 @@ type RealCommandRunner struct{}
 
 // Run runs a command and returns its combined stdout/stderr.
 func (r *RealCommandRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	start := time.Now()
 	// #nosec G204 -- name and args are supplied by user CLI parameters
 	cmd := exec.CommandContext(ctx, name, args...)
-	return cmd.Output()
+	out, err := cmd.Output()
+	if Verbose {
+		duration := time.Since(start).Round(time.Millisecond)
+		cmdStr := name
+		if len(args) > 0 {
+			cmdStr += " " + strings.Join(args, " ")
+		}
+		_, _ = fmt.Fprintf(
+			VerboseWriter,
+			"[ran in %s] %s\n",
+			duration,
+			cmdStr,
+		)
+	}
+	return out, err
 }
 
 // RunStream runs a command streaming stdout, stderr, and optional stdin.
@@ -36,12 +61,27 @@ func (r *RealCommandRunner) RunStream(
 	name string,
 	args ...string,
 ) error {
+	start := time.Now()
 	// #nosec G204 -- name and args are supplied by user CLI parameters
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.Stdin = stdin
-	return cmd.Run()
+	err := cmd.Run()
+	if Verbose {
+		duration := time.Since(start).Round(time.Millisecond)
+		cmdStr := name
+		if len(args) > 0 {
+			cmdStr += " " + strings.Join(args, " ")
+		}
+		_, _ = fmt.Fprintf(
+			VerboseWriter,
+			"[ran in %s] %s\n",
+			duration,
+			cmdStr,
+		)
+	}
+	return err
 }
 
 // Runner is the globally active CommandRunner. It can be overridden in unit tests.

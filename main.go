@@ -6,6 +6,7 @@ import (
 	"github.com/alecthomas/kong"
 	kongcompletion "github.com/jotaen/kong-completion"
 	"github.com/panubo/pnbapp/cmd"
+	"github.com/panubo/pnbapp/pkg/sys"
 )
 
 var (
@@ -36,6 +37,8 @@ func main() {
 	if err != nil {
 		parser.FatalIfErrorf(err)
 	}
+
+	sys.Verbose = cli.Verbose
 
 	err = ctx.Run(&cli.Globals)
 	ctx.FatalIfErrorf(err)

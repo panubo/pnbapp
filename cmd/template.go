@@ -266,10 +266,6 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		return nil
 	}
 
-	if g.Verbose {
-		_, _ = fmt.Fprintf(stderr, "+ helm %s\n", strings.Join(args, " "))
-	}
-
 	// Run helm template streaming stdout/stderr
 	colorEnabled := c.isColorEnabled(stdout)
 
