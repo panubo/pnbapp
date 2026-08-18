@@ -83,8 +83,6 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 		_ = os.RemoveAll(tmpDir)
 	}()
 
-	fmt.Fprintf(os.Stderr, "[INFO] Creating temporary worktree for base ref '%s'...\n", d.Base)
-
 	// Add detached worktree checking out d.Base
 	_, err = sys.Runner.Run(ctx, "git", "-C", appDir, "worktree", "add", "--detach", tmpDir, d.Base)
 	if err != nil {
@@ -96,8 +94,6 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 	if _, err := os.Stat(worktreeAppDir); err != nil {
 		return fmt.Errorf("directory %s does not exist on base ref %s", relDir, d.Base)
 	}
-
-	fmt.Fprintln(os.Stderr, "[INFO] Running template commands in parallel...")
 
 	var baseBuf bytes.Buffer
 	var localBuf bytes.Buffer
@@ -164,8 +160,6 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 	if err != nil {
 		return fmt.Errorf("failed to write local template output: %w", err)
 	}
-
-	fmt.Fprintln(os.Stderr, "[INFO] Executing diff...")
 
 	// Execute system diff --color -u base_template_output.yaml local_template_output.yaml
 	// System diff is extremely portable and provides standard colored output
@@ -246,8 +240,6 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 		_ = os.RemoveAll(tmpDir)
 	}()
 
-	fmt.Fprintln(os.Stderr, "[INFO] Running template commands in parallel...")
-
 	var dir1Buf bytes.Buffer
 	var dir2Buf bytes.Buffer
 	var dir1Err error
@@ -313,8 +305,6 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 	if err != nil {
 		return fmt.Errorf("failed to write dir2 template output: %w", err)
 	}
-
-	fmt.Fprintln(os.Stderr, "[INFO] Executing diff...")
 
 	// Execute system diff --color -u dir1_template_output.yaml dir2_template_output.yaml
 	stdout := g.Stdout
