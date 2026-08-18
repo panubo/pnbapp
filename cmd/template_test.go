@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -855,4 +856,131 @@ func TestColorizeYAML(t *testing.T) {
 
 func boolPtr(b bool) *bool {
 	return &b
+}
+
+func TestTemplateCmdRun_DebugFlag(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	var runStreamCalled bool
+	var capturedArgs []string
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			if name == "git" && args[3] == "--show-prefix" {
+				return []byte("apps/prod/test-app/"), nil
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			if name == "helm" {
+				runStreamCalled = true
+				capturedArgs = args
+			}
+			return nil
+		},
+	}
+
+	tempDir := t.TempDir()
+	configPath := filepath.Join(tempDir, "config.yaml")
+	_ = os.WriteFile(
+		configPath,
+		[]byte("chart: mychart\nrepoURL: https://example.com/charts\n"),
+		0600,
+	)
+
+	cmd := &TemplateCmd{
+		Path:  tempDir,
+		Debug: true,
+	}
+	globals := &Globals{}
+
+	err := cmd.Run(globals)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !runStreamCalled {
+		t.Fatal("expected RunStream to be called")
+	}
+
+	// Verify --debug is appended to the arguments
+	foundDebug := false
+	for _, arg := range capturedArgs {
+		if arg == "--debug" {
+			foundDebug = true
+			break
+		}
+	}
+	if !foundDebug {
+		t.Errorf("expected '--debug' in helm arguments, got %v", capturedArgs)
+	}
+}
+
+func TestTemplateCmdRun_FailureWithPartialOutput(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			if name == "git" && args[3] == "--show-prefix" {
+				return []byte("apps/prod/test-app/"), nil
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			if name == "helm" && args[0] == "--namespace" && args[2] == "template" {
+				// Simulate partial stdout output and then a command execution failure
+				_, _ = stdout.Write([]byte("apiVersion: v1\nkind: Pod\n"))
+				return fmt.Errorf("YAML parse error on httpbin/templates/deployment.yaml")
+			}
+			return nil
+		},
+	}
+
+	tempDir := t.TempDir()
+	configPath := filepath.Join(tempDir, "config.yaml")
+	_ = os.WriteFile(
+		configPath,
+		[]byte("chart: mychart\nrepoURL: https://example.com/charts\n"),
+		0600,
+	)
+
+	// Force colorEnabled to true using the Colour flag override
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{
+		Path:   tempDir,
+		Colour: boolPtr(true),
+	}
+	globals := &Globals{
+		Stdout: &stdoutBuf,
+	}
+
+	err := cmd.Run(globals)
+	if err == nil {
+		t.Fatal("expected error from template execution, got nil")
+	}
+	if !strings.Contains(err.Error(), "YAML parse error on httpbin/templates/deployment.yaml") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+
+	// Verify that the partial output was still written and colorized
+	output := stdoutBuf.String()
+	if !strings.Contains(output, "apiVersion") {
+		t.Errorf("expected partial stdout output to be written, got %q", output)
+	}
+	if !strings.Contains(output, "\x1b[") {
+		t.Errorf("expected partial output to be colorized, got %q", output)
+	}
 }

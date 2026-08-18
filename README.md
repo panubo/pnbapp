@@ -24,6 +24,7 @@ Performs a helm template on a pnbapp directory and outputs the templated Kuberne
 
 #### Command Flags:
 - **`--[no-]colour` / `--[no-]color`**: Enable or disable colorized output using Chroma. Override default terminal and pipe detection.
+- **`--debug`**: Enable debug output for the underlying helm template execution.
 
 TODO: Add --recursive
 TODO: Add --output-dir

@@ -30,6 +30,7 @@ type TemplateCmd struct {
 	ImageTag string `                               help:"Docker image tag to inject."                                       name:"image-tag"`
 	Colour   *bool  `                               help:"Enable or disable colorized output."                                                negatable:""`
 	Color    *bool  `                               help:"Enable or disable colorized output (alias)."                                        negatable:""`
+	Debug    bool   `                               help:"Enable debug output for helm template."                            name:"debug"`
 }
 
 // AfterApply processes flags after they have been parsed.
@@ -261,6 +262,10 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		}
 	}
 
+	if c.Debug {
+		args = append(args, "--debug")
+	}
+
 	if g.DryRun {
 		_, _ = fmt.Fprintf(stderr, "+ [Dryrun] helm %s\n", strings.Join(args, " "))
 		return nil
@@ -277,6 +282,11 @@ func (c *TemplateCmd) Run(g *Globals) error {
 
 	err = sys.Runner.RunStream(ctx, templateOut, stderr, nil, "helm", args...)
 	if err != nil {
+		if colorEnabled {
+			if colErr := colorizeYAML(stdout, buf.String()); colErr != nil {
+				_, _ = io.WriteString(stdout, buf.String())
+			}
+		}
 		return fmt.Errorf("helm template execution failed: %w", err)
 	}
 
