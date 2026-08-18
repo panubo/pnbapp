@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -26,11 +27,12 @@ import (
 
 // TemplateCmd implements the template subcommand.
 type TemplateCmd struct {
-	Path     string `arg:"" optional:"" default:"." help:"Path to the pnbapp directory containing config.yaml or config.sh."`
-	ImageTag string `                               help:"Docker image tag to inject."                                       name:"image-tag"`
-	Colour   *bool  `                               help:"Enable or disable colorized output."                                                negatable:""`
-	Color    *bool  `                               help:"Enable or disable colorized output (alias)."                                        negatable:""`
-	Debug    bool   `                               help:"Enable debug output for helm template."                            name:"debug"`
+	Path        string `arg:"" optional:"" default:"."    help:"Path to the pnbapp directory containing config.yaml or config.sh."`
+	ImageTag    string `                                  help:"Docker image tag to inject."                                       name:"image-tag"`
+	Colour      *bool  `                                  help:"Enable or disable colorized output."                                                  negatable:""`
+	Color       *bool  `                                  help:"Enable or disable colorized output (alias)."                                          negatable:""`
+	Debug       bool   `                                  help:"Enable debug output for helm template."                            name:"debug"`
+	Kubeconform bool   `                   default:"true" help:"Validate YAML output with kubeconform."                            name:"kubeconform" negatable:""`
 }
 
 // AfterApply processes flags after they have been parsed.
@@ -273,31 +275,168 @@ func (c *TemplateCmd) Run(g *Globals) error {
 
 	// Run helm template streaming stdout/stderr
 	colorEnabled := c.isColorEnabled(stdout)
+	bufferNeeded := colorEnabled || c.Kubeconform
 
 	templateOut := stdout
 	var buf bytes.Buffer
-	if colorEnabled {
+	if bufferNeeded {
 		templateOut = &buf
 	}
 
 	err = sys.Runner.RunStream(ctx, templateOut, stderr, nil, "helm", args...)
 	if err != nil {
-		if colorEnabled {
-			if colErr := colorizeYAML(stdout, buf.String()); colErr != nil {
+		if bufferNeeded {
+			if colorEnabled {
+				if colErr := colorizeYAML(stdout, buf.String()); colErr != nil {
+					_, _ = io.WriteString(stdout, buf.String())
+				}
+			} else {
 				_, _ = io.WriteString(stdout, buf.String())
 			}
 		}
 		return fmt.Errorf("helm template execution failed: %w", err)
 	}
 
-	if colorEnabled {
-		err = colorizeYAML(stdout, buf.String())
-		if err != nil {
-			return fmt.Errorf("failed to colorize output: %w", err)
+	var kubeconformOutput string
+	var kubeconformErr error
+	if c.Kubeconform {
+		kubeconformOutput, kubeconformErr = runKubeconform(ctx, g.KubeVersion, buf.Bytes())
+	}
+
+	if bufferNeeded {
+		if colorEnabled {
+			err = colorizeYAML(stdout, buf.String())
+			if err != nil {
+				return fmt.Errorf("failed to colorize output: %w", err)
+			}
+		} else {
+			_, err = io.WriteString(stdout, buf.String())
+			if err != nil {
+				return err
+			}
 		}
 	}
 
+	if kubeconformOutput != "" {
+		_, _ = io.WriteString(stderr, kubeconformOutput)
+	}
+
+	if kubeconformErr != nil {
+		return fmt.Errorf("kubeconform validation failed: %w", kubeconformErr)
+	}
+
 	return nil
+}
+
+type KubeconformValidationError struct {
+	Path string `json:"path"`
+	Msg  string `json:"msg"`
+}
+
+type KubeconformResource struct {
+	Filename         string                       `json:"filename"`
+	Kind             string                       `json:"kind"`
+	Name             string                       `json:"name"`
+	Version          string                       `json:"version"`
+	Status           string                       `json:"status"`
+	Msg              string                       `json:"msg"`
+	ValidationErrors []KubeconformValidationError `json:"validationErrors"`
+}
+
+type KubeconformSummary struct {
+	Valid   int `json:"valid"`
+	Invalid int `json:"invalid"`
+	Errors  int `json:"errors"`
+	Skipped int `json:"skipped"`
+}
+
+type KubeconformOutput struct {
+	Resources []KubeconformResource `json:"resources"`
+	Summary   KubeconformSummary    `json:"summary"`
+}
+
+func formatKubeVersion(v string) string {
+	if strings.Count(v, ".") == 1 {
+		return v + ".0"
+	}
+	return v
+}
+
+func runKubeconform(ctx context.Context, kubeVersion string, yamlBytes []byte) (string, error) {
+	var kubeconformStdout bytes.Buffer
+	var kubeconformStderr bytes.Buffer
+
+	kubeVersionFormatted := formatKubeVersion(kubeVersion)
+
+	err := sys.Runner.RunStream(
+		ctx,
+		&kubeconformStdout,
+		&kubeconformStderr,
+		bytes.NewReader(yamlBytes),
+		"kubeconform",
+		"-strict",
+		"-kubernetes-version",
+		kubeVersionFormatted,
+		"-output",
+		"json",
+		"-summary",
+		"-ignore-missing-schemas",
+		"-",
+	)
+
+	var out KubeconformOutput
+	unmarshalErr := json.Unmarshal(kubeconformStdout.Bytes(), &out)
+
+	var outputBuilder strings.Builder
+
+	if unmarshalErr == nil {
+		for _, res := range out.Resources {
+			if res.Status != "statusValid" {
+				if len(res.ValidationErrors) > 0 {
+					for _, valErr := range res.ValidationErrors {
+						_, _ = fmt.Fprintf(
+							&outputBuilder,
+							"%s %s (%s): %s\n",
+							res.Kind,
+							res.Name,
+							res.Status,
+							valErr.Msg,
+						)
+					}
+				} else if res.Msg != "" {
+					_, _ = fmt.Fprintf(
+						&outputBuilder,
+						"%s %s (%s): %s\n",
+						res.Kind,
+						res.Name,
+						res.Status,
+						res.Msg,
+					)
+				}
+			}
+		}
+
+		sum := out.Summary
+		if sum.Invalid > 0 || sum.Errors > 0 || sum.Skipped > 0 {
+			_, _ = fmt.Fprintf(
+				&outputBuilder,
+				"WARNING: Kubeconform validation found invalid, error, or skipped resources (Summary - Valid: %d, Invalid: %d, Errors: %d, Skipped: %d)\n",
+				sum.Valid,
+				sum.Invalid,
+				sum.Errors,
+				sum.Skipped,
+			)
+		}
+	} else {
+		if kubeconformStdout.Len() > 0 {
+			outputBuilder.WriteString(kubeconformStdout.String())
+		}
+		if kubeconformStderr.Len() > 0 {
+			outputBuilder.WriteString(kubeconformStderr.String())
+		}
+	}
+
+	return outputBuilder.String(), err
 }
 
 func isTerminal(w io.Writer) bool {

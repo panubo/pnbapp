@@ -2,7 +2,20 @@
 
 CLI tool for managing Kubernetes applications with Helm and ArgoCD.
 
+### System Dependencies
+- **Helm v3** (Required)
+- **Kubeconform** (Required, used to validate generated Kubernetes manifests using `-strict -skip-missing-schemas` validation)
+- **SOPS** (Optional, required if decrypting raw secrets inside `extras/` using `x-sops-extras: true` and `--sops`)
+
 **IMPORTANT:** Only Helm v3 is supported. Additional work will be required to support post render hooks under Helm v4.
+
+## Global Flags
+
+These options are supported across all subcommands:
+- **`--dryrun`**: Show what would be done without actually doing it.
+- **`--verbose` / `-v`**: Enable verbose output (prints executed shell commands prefixed with their duration, e.g. `[ran in 678ms]`).
+- **`--kube-version`**: Target Kubernetes version (default: `1.34`, env: `TARGET_K8S_VERSION`).
+- **`--[no-]sops`**: Enable or disable SOPS decryption of secrets (default: enabled, env: `SOPS`).
 
 ## Commands
 
@@ -25,6 +38,7 @@ Performs a helm template on a pnbapp directory and outputs the templated Kuberne
 #### Command Flags:
 - **`--[no-]colour` / `--[no-]color`**: Enable or disable colorized output using Chroma. Override default terminal and pipe detection.
 - **`--debug`**: Enable debug output for the underlying helm template execution.
+- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML output with `kubeconform -strict -skip-missing-schemas` (default: enabled).
 
 TODO: Add --recursive
 TODO: Add --output-dir
@@ -34,11 +48,20 @@ TODO: Add --filter Kind=,Name=,Labels=,LabelValues= (multiple --filter gives OR 
 
 Perform a helm template on a pnbapp directory in the current working tree and a helm template on another git branch and diffs the manifests.
 
+#### Command Flags:
+- **`--base`**: Git ref/branch to compare against (default: `main`).
+- **`--image-tag`**: Docker image tag to inject.
+- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled).
+
 TODO: add helm-diff diff output format
 
 ### `pnbapp diff dir`
 
 Performs a helm template on two pnbapp directories and diffs the manifests.
+
+#### Command Flags:
+- **`--image-tag`**: Docker image tag to inject.
+- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled).
 
 ### `pnbapp install` (NOT YET IMPLEMENTED) (LEGACY)
 

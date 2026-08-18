@@ -984,3 +984,282 @@ func TestTemplateCmdRun_FailureWithPartialOutput(t *testing.T) {
 		t.Errorf("expected partial output to be colorized, got %q", output)
 	}
 }
+
+func TestTemplateCmdRun_Kubeconform(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	var kubeconformCalled bool
+	var kubeconformArgs []string
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			if name == "git" && args[3] == "--show-prefix" {
+				return []byte("apps/prod/test-app/"), nil
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			if name == "helm" {
+				_, _ = stdout.Write(
+					[]byte("apiVersion: v1\nkind: Pod\nmetadata:\n  name: test-pod\n"),
+				)
+				return nil
+			}
+			if name == "kubeconform" {
+				kubeconformCalled = true
+				kubeconformArgs = args
+				jsonOut := `{
+  "resources": [],
+  "summary": {
+    "valid": 1,
+    "invalid": 0,
+    "errors": 0,
+    "skipped": 0
+  }
+}`
+				_, _ = stdout.Write([]byte(jsonOut))
+				return nil
+			}
+			return nil
+		},
+	}
+
+	tempDir := t.TempDir()
+	configPath := filepath.Join(tempDir, "config.yaml")
+	_ = os.WriteFile(
+		configPath,
+		[]byte("chart: mychart\nrepoURL: https://example.com/charts\n"),
+		0600,
+	)
+
+	t.Run("Enabled successfully", func(t *testing.T) {
+		kubeconformCalled = false
+		cmd := &TemplateCmd{
+			Path:        tempDir,
+			Kubeconform: true,
+		}
+		var stderrBuf bytes.Buffer
+		globals := &Globals{
+			KubeVersion: "1.34",
+			Stderr:      &stderrBuf,
+		}
+		err := cmd.Run(globals)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !kubeconformCalled {
+			t.Fatal("expected kubeconform to be called")
+		}
+		foundStrict := false
+		foundVersion := false
+		for i, arg := range kubeconformArgs {
+			if arg == "-strict" {
+				foundStrict = true
+			}
+			if arg == "-kubernetes-version" && kubeconformArgs[i+1] == "1.34.0" {
+				foundVersion = true
+			}
+		}
+		if !foundStrict || !foundVersion {
+			t.Errorf("unexpected kubeconform arguments: %v", kubeconformArgs)
+		}
+		stderrOut := stderrBuf.String()
+		if stderrOut != "" {
+			t.Errorf("expected no kubeconform output on perfect success, got: %q", stderrOut)
+		}
+	})
+
+	t.Run("Disabled", func(t *testing.T) {
+		kubeconformCalled = false
+		cmd := &TemplateCmd{
+			Path:        tempDir,
+			Kubeconform: false,
+		}
+		globals := &Globals{}
+		err := cmd.Run(globals)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if kubeconformCalled {
+			t.Fatal("expected kubeconform to not be called")
+		}
+	})
+
+	t.Run("Failure outputs error and exits non-zero", func(t *testing.T) {
+		kubeconformCalled = false
+		sys.Runner = &MockCommandRunner{
+			RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				if name == "helm" && args[0] == "version" {
+					return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+				}
+				if name == "git" && args[3] == "--show-toplevel" {
+					return []byte("/my/git/repo"), nil
+				}
+				if name == "git" && args[3] == "--show-prefix" {
+					return []byte("apps/prod/test-app/"), nil
+				}
+				return nil, nil
+			},
+			RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+				if name == "helm" {
+					_, _ = stdout.Write(
+						[]byte("apiVersion: v1\nkind: Pod\nmetadata:\n  name: test-pod\n"),
+					)
+					return nil
+				}
+				if name == "kubeconform" {
+					kubeconformCalled = true
+					_, _ = stdout.Write([]byte("validation error inside test-pod\n"))
+					return fmt.Errorf("kubeconform returned non-zero")
+				}
+				return nil
+			},
+		}
+
+		var stderrBuf bytes.Buffer
+		var stdoutBuf bytes.Buffer
+		cmd := &TemplateCmd{
+			Path:        tempDir,
+			Kubeconform: true,
+		}
+		globals := &Globals{
+			Stdout: &stdoutBuf,
+			Stderr: &stderrBuf,
+		}
+		err := cmd.Run(globals)
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "kubeconform validation failed") {
+			t.Errorf("unexpected error: %v", err)
+		}
+		if !kubeconformCalled {
+			t.Fatal("expected kubeconform to be called")
+		}
+		if !strings.Contains(stderrBuf.String(), "validation error inside test-pod") {
+			t.Errorf("expected stderr to contain validation error, got %q", stderrBuf.String())
+		}
+		if !strings.Contains(stdoutBuf.String(), "apiVersion: v1") {
+			t.Errorf("expected stdout to contain helm template output, got %q", stdoutBuf.String())
+		}
+	})
+}
+
+func TestTemplateCmdRun_KubeconformJSONParsing(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	var kubeconformArgs []string
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			if name == "git" && args[3] == "--show-prefix" {
+				return []byte("apps/prod/test-app/"), nil
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			if name == "helm" {
+				_, _ = stdout.Write(
+					[]byte("apiVersion: v1\nkind: Pod\nmetadata:\n  name: test-pod\n"),
+				)
+				return nil
+			}
+			if name == "kubeconform" {
+				kubeconformArgs = args
+				jsonOut := `{
+  "resources": [
+    {
+      "filename": "stdin",
+      "kind": "Deployment",
+      "name": "backend-blue-httpbin",
+      "version": "apps/v1",
+      "status": "statusInvalid",
+      "msg": "problem validating schema",
+      "validationErrors": [
+        {
+          "path": "",
+          "msg": "additional properties 'notspec' not allowed"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "valid": 3,
+    "invalid": 1,
+    "errors": 0,
+    "skipped": 0
+  }
+}`
+				_, _ = stdout.Write([]byte(jsonOut))
+				return fmt.Errorf("kubeconform returned non-zero")
+			}
+			return nil
+		},
+	}
+
+	tempDir := t.TempDir()
+	configPath := filepath.Join(tempDir, "config.yaml")
+	_ = os.WriteFile(
+		configPath,
+		[]byte("chart: mychart\nrepoURL: https://example.com/charts\n"),
+		0600,
+	)
+
+	var stderrBuf bytes.Buffer
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{
+		Path:        tempDir,
+		Kubeconform: true,
+	}
+	globals := &Globals{
+		Stdout:      &stdoutBuf,
+		Stderr:      &stderrBuf,
+		KubeVersion: "1.34",
+	}
+
+	err := cmd.Run(globals)
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	foundVersion := false
+	for i, arg := range kubeconformArgs {
+		if arg == "-kubernetes-version" {
+			if kubeconformArgs[i+1] == "1.34.0" {
+				foundVersion = true
+			}
+		}
+	}
+	if !foundVersion {
+		t.Errorf(
+			"expected '-kubernetes-version 1.34.0' in kubeconform arguments, got %v",
+			kubeconformArgs,
+		)
+	}
+
+	outputErr := stderrBuf.String()
+	if !strings.Contains(
+		outputErr,
+		"Deployment backend-blue-httpbin (statusInvalid): additional properties 'notspec' not allowed",
+	) {
+		t.Errorf("expected formatted validation error msg in stderr, got: %q", outputErr)
+	}
+	if !strings.Contains(
+		outputErr,
+		"WARNING: Kubeconform validation found invalid, error, or skipped resources (Summary - Valid: 3, Invalid: 1, Errors: 0, Skipped: 0)",
+	) {
+		t.Errorf("expected combined summary/warning message in stderr, got: %q", outputErr)
+	}
+}
