@@ -560,3 +560,76 @@ func TestDiffGitCmdRun_HelmDiffModeSecretsMasked(t *testing.T) {
 		t.Errorf("expected redacted masking characters in the diff output, got: %q", diffOutput)
 	}
 }
+
+func TestDiffGitCmdRun_FailureWithStderr(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" {
+				if args[2] == "rev-parse" && args[3] == "--show-toplevel" {
+					return []byte("/my/git/repo"), nil
+				}
+				if args[2] == "rev-parse" && args[3] == "--show-prefix" {
+					return []byte("apps/prod/test-app/"), nil
+				}
+				if args[2] == "rev-parse" && args[3] == "--verify" {
+					return []byte("abcdef123456"), nil
+				}
+				if args[2] == "worktree" && args[3] == "add" {
+					targetDir := filepath.Join(args[5], "apps/prod/test-app")
+					_ = os.MkdirAll(targetDir, 0700)
+					_ = os.WriteFile(
+						filepath.Join(targetDir, "config.yaml"),
+						[]byte("chart: mychart\nrepoURL: https://example.com/charts\n"),
+						0600,
+					)
+				}
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			if name == "helm" {
+				_, _ = stderr.Write([]byte("Error: some Helm template error occured here"))
+				return errors.New("exit status 1")
+			}
+			return nil
+		},
+	}
+
+	tempDir := filepath.Join(t.TempDir(), "apps", "prod", "test-app")
+	err := os.MkdirAll(tempDir, 0700)
+	if err != nil {
+		t.Fatalf("failed to create temp app dir: %v", err)
+	}
+
+	configPath := filepath.Join(tempDir, "config.yaml")
+	_ = os.WriteFile(
+		configPath,
+		[]byte("chart: mychart\nrepoURL: https://example.com/charts\n"),
+		0600,
+	)
+
+	cmd := &DiffGitCmd{
+		Base: "main",
+		Path: tempDir,
+	}
+	globals := &Globals{}
+
+	err = cmd.Run(globals)
+	if err == nil {
+		t.Fatal("expected error from diff execution, got nil")
+	}
+
+	errStr := err.Error()
+	if !strings.Contains(errStr, "exit status 1") {
+		t.Errorf("expected error to contain 'exit status 1', got %q", errStr)
+	}
+	if !strings.Contains(errStr, "Error: some Helm template error occured here") {
+		t.Errorf("expected error to contain Helm's stderr output, got %q", errStr)
+	}
+}

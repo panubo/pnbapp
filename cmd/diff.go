@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,7 +98,9 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 	}
 
 	var baseBuf bytes.Buffer
+	var baseStderrBuf bytes.Buffer
 	var localBuf bytes.Buffer
+	var localStderrBuf bytes.Buffer
 	var baseErr error
 	var localErr error
 
@@ -116,7 +117,7 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 			Sops:        g.Sops,
 			KubeVersion: g.KubeVersion,
 			Stdout:      &baseBuf,
-			Stderr:      io.Discard, // Suppress warnings/debug in base rendering
+			Stderr:      &baseStderrBuf,
 		}
 		cmdBase = &TemplateCmd{
 			Path:        worktreeAppDir,
@@ -133,7 +134,7 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 			Sops:        g.Sops,
 			KubeVersion: g.KubeVersion,
 			Stdout:      &localBuf,
-			Stderr:      io.Discard, // Suppress warnings/debug in local rendering
+			Stderr:      &localStderrBuf,
 		}
 		cmdLocal = &TemplateCmd{
 			Path:        appDir,
@@ -147,9 +148,23 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 
 	// Check parallel rendering errors
 	if baseErr != nil {
+		if baseStderrBuf.Len() > 0 {
+			return fmt.Errorf(
+				"failed to template base ref version: %w\n%s",
+				baseErr,
+				strings.TrimSpace(baseStderrBuf.String()),
+			)
+		}
 		return fmt.Errorf("failed to template base ref version: %w", baseErr)
 	}
 	if localErr != nil {
+		if localStderrBuf.Len() > 0 {
+			return fmt.Errorf(
+				"failed to template local version: %w\n%s",
+				localErr,
+				strings.TrimSpace(localStderrBuf.String()),
+			)
+		}
 		return fmt.Errorf("failed to template local version: %w", localErr)
 	}
 
@@ -264,7 +279,9 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 	}()
 
 	var dir1Buf bytes.Buffer
+	var dir1StderrBuf bytes.Buffer
 	var dir2Buf bytes.Buffer
+	var dir2StderrBuf bytes.Buffer
 	var dir1Err error
 	var dir2Err error
 
@@ -281,7 +298,7 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 			Sops:        g.Sops,
 			KubeVersion: g.KubeVersion,
 			Stdout:      &dir1Buf,
-			Stderr:      io.Discard, // Suppress warnings/debug in rendering
+			Stderr:      &dir1StderrBuf,
 		}
 		cmd1 = &TemplateCmd{
 			Path:        absDir1,
@@ -298,7 +315,7 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 			Sops:        g.Sops,
 			KubeVersion: g.KubeVersion,
 			Stdout:      &dir2Buf,
-			Stderr:      io.Discard, // Suppress warnings/debug in rendering
+			Stderr:      &dir2StderrBuf,
 		}
 		cmd2 = &TemplateCmd{
 			Path:        absDir2,
@@ -312,9 +329,25 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 
 	// Check parallel rendering errors
 	if dir1Err != nil {
+		if dir1StderrBuf.Len() > 0 {
+			return fmt.Errorf(
+				"failed to template directory %s: %w\n%s",
+				d.Dir1,
+				dir1Err,
+				strings.TrimSpace(dir1StderrBuf.String()),
+			)
+		}
 		return fmt.Errorf("failed to template directory %s: %w", d.Dir1, dir1Err)
 	}
 	if dir2Err != nil {
+		if dir2StderrBuf.Len() > 0 {
+			return fmt.Errorf(
+				"failed to template directory %s: %w\n%s",
+				d.Dir2,
+				dir2Err,
+				strings.TrimSpace(dir2StderrBuf.String()),
+			)
+		}
 		return fmt.Errorf("failed to template directory %s: %w", d.Dir2, dir2Err)
 	}
 
