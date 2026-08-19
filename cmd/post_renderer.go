@@ -112,13 +112,7 @@ spec: {}
 			return fmt.Errorf("failed to read extras file %s: %w", file, err)
 		}
 
-		isSops := false
-		for _, line := range strings.Split(string(data), "\n") {
-			if strings.TrimSpace(line) == "sops:" {
-				isSops = true
-				break
-			}
-		}
+		isSops := sops.IsSopsFile(file)
 
 		var content string
 		var comment string
