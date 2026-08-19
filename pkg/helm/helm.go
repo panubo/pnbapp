@@ -91,17 +91,17 @@ func BuildTemplateArgs(
 	cfg *app.Config,
 	kubeVersion string,
 	sopsEnabled bool,
-) ([]string, []string, error) {
+) ([]string, []string, bool, error) {
 	// Resolve git information
 	toplevelOut, err := sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to resolve git toplevel: %w", err)
+		return nil, nil, false, fmt.Errorf("failed to resolve git toplevel: %w", err)
 	}
 	repoDir := strings.TrimSpace(string(toplevelOut))
 
 	prefixOut, err := sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-prefix")
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to resolve git relative prefix: %w", err)
+		return nil, nil, false, fmt.Errorf("failed to resolve git relative prefix: %w", err)
 	}
 	valuesDir := strings.TrimSpace(string(prefixOut))
 
@@ -115,6 +115,7 @@ func BuildTemplateArgs(
 
 	var args []string
 	var tempFiles []string
+	var sopsRequired bool
 
 	// Resolve namespace
 	namespace := cfg.DestNamespace
@@ -122,7 +123,7 @@ func BuildTemplateArgs(
 		var err error
 		namespace, err = GenerateDefaultName(appDir, pathSegments)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 	}
 	args = append(args, "--namespace", namespace)
@@ -159,6 +160,7 @@ func BuildTemplateArgs(
 				if sopsEnabled {
 					args = append(args, "-f", "secrets://"+path)
 				} else {
+					sopsRequired = true
 					// --no-sops is passed! Perform fake sops cleaning!
 					cleanedData, err := sops.CleanFakeFile(path)
 					if err == nil {
@@ -198,7 +200,7 @@ func BuildTemplateArgs(
 		var err error
 		releaseName, err = GenerateDefaultName(appDir, pathSegments)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 	}
 	args = append(args, releaseName)
@@ -214,7 +216,7 @@ func BuildTemplateArgs(
 		// Local chart
 		localChartPath := filepath.Join(chartsDir, cfg.Chart)
 		if _, err := os.Stat(localChartPath); err != nil {
-			return nil, nil, fmt.Errorf(
+			return nil, nil, false, fmt.Errorf(
 				"target chart doesn't exist at local path: %s",
 				localChartPath,
 			)
@@ -222,7 +224,7 @@ func BuildTemplateArgs(
 		args = append(args, localChartPath)
 	}
 
-	return args, tempFiles, nil
+	return args, tempFiles, sopsRequired, nil
 }
 
 // BuildLegacyTemplateArgs constructs the slice of command-line arguments to pass to `helm template` for legacy config.sh.
@@ -232,11 +234,11 @@ func BuildLegacyTemplateArgs(
 	cfg *app.LegacyConfig,
 	kubeVersion string,
 	sopsEnabled bool,
-) ([]string, []string, error) {
+) ([]string, []string, bool, error) {
 	// Resolve git information for repo root
 	toplevelOut, err := sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to resolve git toplevel: %w", err)
+		return nil, nil, false, fmt.Errorf("failed to resolve git toplevel: %w", err)
 	}
 	repoDir := strings.TrimSpace(string(toplevelOut))
 
@@ -245,6 +247,8 @@ func BuildLegacyTemplateArgs(
 
 	var args []string
 	var tempFiles []string
+	var sopsRequired bool
+
 	// Resolve namespace
 	namespace := cfg.Namespace
 	if namespace == "" {
@@ -272,6 +276,7 @@ func BuildLegacyTemplateArgs(
 			if sopsEnabled {
 				args = append(args, "-f", "secrets://"+path)
 			} else {
+				sopsRequired = true
 				// --no-sops is passed! Perform fake sops cleaning!
 				cleanedData, err := sops.CleanFakeFile(path)
 				if err == nil {
@@ -298,6 +303,7 @@ func BuildLegacyTemplateArgs(
 		if sopsEnabled {
 			args = append(args, "-f", "secrets://"+path)
 		} else {
+			sopsRequired = true
 			// --no-sops is passed! Perform fake sops cleaning!
 			cleanedData, err := sops.CleanFakeFile(path)
 			if err == nil {
@@ -340,5 +346,5 @@ func BuildLegacyTemplateArgs(
 		args = append(args, argChartName)
 	}
 
-	return args, tempFiles, nil
+	return args, tempFiles, sopsRequired, nil
 }

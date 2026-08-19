@@ -1263,3 +1263,63 @@ func TestTemplateCmdRun_KubeconformJSONParsing(t *testing.T) {
 		t.Errorf("expected combined summary/warning message in stderr, got: %q", outputErr)
 	}
 }
+
+func TestTemplateCmdRun_SopsDisabledWarning(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			if name == "git" && args[3] == "--show-prefix" {
+				return []byte("apps/prod/test-app/"), nil
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			return nil
+		},
+	}
+
+	tempDir := t.TempDir()
+	configPath := filepath.Join(tempDir, "config.yaml")
+	_ = os.WriteFile(
+		configPath,
+		[]byte("chart: mychart\nrepoURL: https://example.com/charts\n"),
+		0600,
+	)
+
+	// Create an encrypted secrets.yaml (SOPS file)
+	_ = os.WriteFile(
+		filepath.Join(tempDir, "secrets.yaml"),
+		[]byte("sops:\n  version: 3.7.3\n"),
+		0600,
+	)
+
+	var stderrBuf bytes.Buffer
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{
+		Path: tempDir,
+	}
+	globals := &Globals{
+		Stdout: &stdoutBuf,
+		Stderr: &stderrBuf,
+		Sops:   false, // SOPS is disabled!
+	}
+
+	err := cmd.Run(globals)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Verify that the warning got written to stderr
+	outputErr := stderrBuf.String()
+	if !strings.Contains(outputErr, "WARNING: SOPS decryption was required but SOPS is disabled.") {
+		t.Errorf("expected warning printed to stderr, got: %q", outputErr)
+	}
+}

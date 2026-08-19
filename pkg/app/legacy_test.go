@@ -108,7 +108,8 @@ func TestParseLegacyConfigFile_ChartsRoot(t *testing.T) {
 
 	sys.Runner = &MockCommandRunner{
 		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-			if name == "git" && len(args) >= 4 && args[2] == "rev-parse" && args[3] == "--show-toplevel" {
+			if name == "git" && len(args) >= 4 && args[2] == "rev-parse" &&
+				args[3] == "--show-toplevel" {
 				return []byte(tempDir), nil
 			}
 			return nil, nil

@@ -103,6 +103,9 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 	var wg sync.WaitGroup
 	wg.Add(2)
 
+	var cmdBase *TemplateCmd
+	var cmdLocal *TemplateCmd
+
 	// Goroutine A: Render Base/Worktree version
 	go func() {
 		defer wg.Done()
@@ -112,7 +115,7 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 			Stdout:      &baseBuf,
 			Stderr:      io.Discard, // Suppress warnings/debug in base rendering
 		}
-		cmdBase := &TemplateCmd{
+		cmdBase = &TemplateCmd{
 			Path:        worktreeAppDir,
 			ImageTag:    d.ImageTag,
 			Kubeconform: d.Kubeconform,
@@ -129,7 +132,7 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 			Stdout:      &localBuf,
 			Stderr:      io.Discard, // Suppress warnings/debug in local rendering
 		}
-		cmdLocal := &TemplateCmd{
+		cmdLocal = &TemplateCmd{
 			Path:        appDir,
 			ImageTag:    d.ImageTag,
 			Kubeconform: d.Kubeconform,
@@ -184,6 +187,10 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 		baseOutPath,
 		localOutPath,
 	)
+
+	if cmdBase.SopsRequired || cmdLocal.SopsRequired {
+		_, _ = fmt.Fprintln(stderr, "WARNING: SOPS decryption was required but SOPS is disabled.")
+	}
 
 	return nil
 }
@@ -248,6 +255,9 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 	var wg sync.WaitGroup
 	wg.Add(2)
 
+	var cmd1 *TemplateCmd
+	var cmd2 *TemplateCmd
+
 	// Goroutine A: Render Dir1 version
 	go func() {
 		defer wg.Done()
@@ -257,7 +267,7 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 			Stdout:      &dir1Buf,
 			Stderr:      io.Discard, // Suppress warnings/debug in rendering
 		}
-		cmd1 := &TemplateCmd{
+		cmd1 = &TemplateCmd{
 			Path:        absDir1,
 			ImageTag:    d.ImageTag,
 			Kubeconform: d.Kubeconform,
@@ -274,7 +284,7 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 			Stdout:      &dir2Buf,
 			Stderr:      io.Discard, // Suppress warnings/debug in rendering
 		}
-		cmd2 := &TemplateCmd{
+		cmd2 = &TemplateCmd{
 			Path:        absDir2,
 			ImageTag:    d.ImageTag,
 			Kubeconform: d.Kubeconform,
@@ -318,6 +328,10 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 
 	// #nosec G204 -- system diff is run against controlled temp files inside a secure temp directory
 	_ = sys.Runner.RunStream(ctx, stdout, stderr, nil, "diff", "--color", "-u", outPath1, outPath2)
+
+	if cmd1.SopsRequired || cmd2.SopsRequired {
+		_, _ = fmt.Fprintln(stderr, "WARNING: SOPS decryption was required but SOPS is disabled.")
+	}
 
 	return nil
 }

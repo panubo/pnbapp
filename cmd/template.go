@@ -15,6 +15,7 @@ import (
 	"github.com/alecthomas/chroma/v3/styles"
 	"github.com/panubo/pnbapp/pkg/app"
 	"github.com/panubo/pnbapp/pkg/helm"
+	"github.com/panubo/pnbapp/pkg/sops"
 	"github.com/panubo/pnbapp/pkg/sys"
 	"golang.org/x/term"
 )
@@ -27,12 +28,13 @@ import (
 
 // TemplateCmd implements the template subcommand.
 type TemplateCmd struct {
-	Path        string `arg:"" optional:"" default:"."    help:"Path to the pnbapp directory containing config.yaml or config.sh."`
-	ImageTag    string `                                  help:"Docker image tag to inject."                                       name:"image-tag"`
-	Colour      *bool  `                                  help:"Enable or disable colorized output."                                                  negatable:""`
-	Color       *bool  `                                  help:"Enable or disable colorized output (alias)."                                          negatable:""`
-	Debug       bool   `                                  help:"Enable debug output for helm template."                            name:"debug"`
-	Kubeconform bool   `                   default:"true" help:"Validate YAML output with kubeconform."                            name:"kubeconform" negatable:""`
+	Path         string `arg:"" optional:"" default:"."    help:"Path to the pnbapp directory containing config.yaml or config.sh."`
+	ImageTag     string `                                  help:"Docker image tag to inject."                                       name:"image-tag"`
+	Colour       *bool  `                                  help:"Enable or disable colorized output."                                                  negatable:""`
+	Color        *bool  `                                  help:"Enable or disable colorized output (alias)."                                          negatable:""`
+	Debug        bool   `                                  help:"Enable debug output for helm template."                            name:"debug"`
+	Kubeconform  bool   `                   default:"true" help:"Validate YAML output with kubeconform."                            name:"kubeconform" negatable:""`
+	SopsRequired bool   `                                                                                                                                           kong:"-"`
 }
 
 // AfterApply processes flags after they have been parsed.
@@ -105,6 +107,9 @@ func (c *TemplateCmd) Run(g *Globals) error {
 
 	var args []string
 	var tempFiles []string
+	var sopsRequired bool
+	var extrasDirEnabled bool
+
 	defer func() {
 		for _, f := range tempFiles {
 			_ = os.Remove(f)
@@ -122,6 +127,7 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		}
 
 		if cfg.ExtrasDir != nil && *cfg.ExtrasDir {
+			extrasDirEnabled = true
 			_, _ = fmt.Fprintln(
 				stderr,
 				"WARNING: extrasDir is NOT recommend. Migrate to a extraManifests pattern within the helm chart templates.",
@@ -129,7 +135,13 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		}
 
 		// Build helm arguments
-		args, tempFiles, err = helm.BuildTemplateArgs(ctx, c.Path, cfg, g.KubeVersion, g.Sops)
+		args, tempFiles, sopsRequired, err = helm.BuildTemplateArgs(
+			ctx,
+			c.Path,
+			cfg,
+			g.KubeVersion,
+			g.Sops,
+		)
 		if err != nil {
 			return fmt.Errorf("failed to build helm template arguments: %w", err)
 		}
@@ -211,8 +223,13 @@ func (c *TemplateCmd) Run(g *Globals) error {
 			return fmt.Errorf("failed to parse legacy config: %w", err)
 		}
 
+		extrasPath := filepath.Join(c.Path, "extras")
+		if info, err := os.Stat(extrasPath); err == nil && info.IsDir() {
+			extrasDirEnabled = true
+		}
+
 		// Build helm arguments
-		args, tempFiles, err = helm.BuildLegacyTemplateArgs(
+		args, tempFiles, sopsRequired, err = helm.BuildLegacyTemplateArgs(
 			ctx,
 			c.Path,
 			legacyCfg,
@@ -321,11 +338,52 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		_, _ = io.WriteString(stderr, kubeconformOutput)
 	}
 
+	// Final sops required determination
+	// We only scan the extrasDir if it is enabled and sops is disabled, because post-renderer runs are isolated and cannot pass information back directly to the parent process.
+	if extrasDirEnabled && !g.Sops && hasSopsInExtras(c.Path) {
+		sopsRequired = true
+	}
+	c.SopsRequired = sopsRequired
+
 	if kubeconformErr != nil {
+		if sopsRequired {
+			_, _ = fmt.Fprintln(
+				stderr,
+				"WARNING: SOPS decryption was required but SOPS is disabled.",
+			)
+		}
 		return fmt.Errorf("kubeconform validation failed: %w", kubeconformErr)
 	}
 
+	if sopsRequired {
+		_, _ = fmt.Fprintln(stderr, "WARNING: SOPS decryption was required but SOPS is disabled.")
+	}
+
 	return nil
+}
+
+// hasSopsInExtras checks if any SOPS encrypted file exists inside the extras/ subdirectory.
+// Note on design: This independent check is necessary specifically for the extras/ directory
+// because these files are processed and injected inside the Helm post-renderer pipeline.
+// Since the post-renderer runs as an isolated subprocess, it cannot directly communicate
+// whether a SOPS decryption was requested/required back to the parent `pnbapp` template process.
+func hasSopsInExtras(cPath string) bool {
+	extrasPath := filepath.Join(cPath, "extras")
+	if info, err := os.Stat(extrasPath); err == nil && info.IsDir() {
+		found := false
+		_ = filepath.Walk(extrasPath, func(path string, info os.FileInfo, err error) error {
+			if err == nil && !info.IsDir() &&
+				(strings.HasSuffix(path, ".yaml") || strings.HasSuffix(path, ".yml")) {
+				if sops.IsSopsFile(path) {
+					found = true
+					return filepath.SkipDir
+				}
+			}
+			return nil
+		})
+		return found
+	}
+	return false
 }
 
 type KubeconformValidationError struct {
