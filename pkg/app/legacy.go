@@ -2,11 +2,14 @@ package app
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/panubo/pnbapp/pkg/sys"
 )
 
 // LegacyConfig represents the fields parsed from a legacy config.sh file.
@@ -133,5 +136,45 @@ func ParseLegacyConfigFile(filePath string) (*LegacyConfig, error) {
 	}
 	defer func() { _ = f.Close() }()
 
-	return ParseLegacyConfig(f)
+	cfg, err := ParseLegacyConfig(f)
+	if err != nil {
+		return nil, err
+	}
+
+	repoRoot, err := findRepoRoot(filepath.Dir(filePath))
+	if err != nil {
+		return nil, fmt.Errorf("failed to find repository root: %w", err)
+	}
+	chartsRoot := filepath.Join(repoRoot, "charts")
+
+	cfg.Namespace = substituteChartsRoot(cfg.Namespace, chartsRoot)
+	cfg.DeploymentName = substituteChartsRoot(cfg.DeploymentName, chartsRoot)
+	cfg.ChartVersion = substituteChartsRoot(cfg.ChartVersion, chartsRoot)
+	cfg.ChartName = substituteChartsRoot(cfg.ChartName, chartsRoot)
+	cfg.NamespaceCreate = substituteChartsRoot(cfg.NamespaceCreate, chartsRoot)
+	cfg.NamespaceInject = substituteChartsRoot(cfg.NamespaceInject, chartsRoot)
+	cfg.ImageTagPath = substituteChartsRoot(cfg.ImageTagPath, chartsRoot)
+
+	return cfg, nil
+}
+
+func findRepoRoot(startDir string) (string, error) {
+	out, err := sys.Runner.Run(
+		context.Background(),
+		"git",
+		"-C",
+		startDir,
+		"rev-parse",
+		"--show-toplevel",
+	)
+	if err != nil {
+		return startDir, nil
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func substituteChartsRoot(val string, chartsRoot string) string {
+	val = strings.ReplaceAll(val, "${CHARTS_ROOT}", chartsRoot)
+	val = strings.ReplaceAll(val, "$CHARTS_ROOT", chartsRoot)
+	return val
 }
