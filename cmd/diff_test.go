@@ -469,3 +469,94 @@ func TestDiffGitCmdRun_HelmDiffMode(t *testing.T) {
 		t.Errorf("unexpected helm-diff output: %q", diffOutput)
 	}
 }
+
+func TestDiffGitCmdRun_HelmDiffModeSecretsMasked(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "helm" && args[0] == "version" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+			if name == "git" {
+				if args[2] == "rev-parse" && args[3] == "--show-toplevel" {
+					return []byte("/my/git/repo"), nil
+				}
+				if args[2] == "rev-parse" && args[3] == "--show-prefix" {
+					return []byte("apps/prod/test-app/"), nil
+				}
+				if args[2] == "rev-parse" && args[3] == "--verify" {
+					return []byte("abcdef123456"), nil
+				}
+				if args[2] == "worktree" && args[3] == "add" {
+					targetDir := filepath.Join(args[5], "apps/prod/test-app")
+					_ = os.MkdirAll(targetDir, 0700)
+					_ = os.WriteFile(
+						filepath.Join(targetDir, "config.yaml"),
+						[]byte("chart: mychart\nrepoURL: https://example.com/charts\n"),
+						0600,
+					)
+				}
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			if name == "helm" {
+				if strings.Contains(args[len(args)-1], "pnbapp-diff") {
+					// #nosec G101 -- fake secret string data used only inside unit tests
+					secretYaml := "apiVersion: v1\nkind: Secret\nmetadata:\n  name: my-secret\ndata:\n  password: c3VwZXJzZWNyZXQ=\n"
+					_, _ = stdout.Write([]byte(secretYaml))
+				} else {
+					// #nosec G101 -- fake secret string data used only inside unit tests
+					secretYaml := "apiVersion: v1\nkind: Secret\nmetadata:\n  name: my-secret\ndata:\n  password: bmV3c2VjcmV0\n"
+					_, _ = stdout.Write([]byte(secretYaml))
+				}
+				return nil
+			}
+			return nil
+		},
+	}
+
+	tempDir := filepath.Join(t.TempDir(), "apps", "prod", "test-app")
+	err := os.MkdirAll(tempDir, 0700)
+	if err != nil {
+		t.Fatalf("failed to create temp app dir: %v", err)
+	}
+
+	configPath := filepath.Join(tempDir, "config.yaml")
+	_ = os.WriteFile(
+		configPath,
+		[]byte("chart: mychart\nrepoURL: https://example.com/charts\n"),
+		0600,
+	)
+
+	var stdoutBuf bytes.Buffer
+	cmd := &DiffGitCmd{
+		Base:     "main",
+		Path:     tempDir,
+		DiffMode: "helm-diff",
+	}
+	globals := &Globals{
+		Stdout: &stdoutBuf,
+		Stderr: io.Discard,
+	}
+
+	err = cmd.Run(globals)
+	if err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+
+	diffOutput := stdoutBuf.String()
+	if strings.Contains(diffOutput, "supersecret") || strings.Contains(diffOutput, "newsecret") ||
+		strings.Contains(diffOutput, "c3VwZXJzZWNyZXQ=") {
+		t.Errorf(
+			"expected secret values to be redacted and masked, but found plaintext or base64 in diff output: %q",
+			diffOutput,
+		)
+	}
+
+	if !strings.Contains(diffOutput, "--------") && !strings.Contains(diffOutput, "++++++++") {
+		t.Errorf("expected redacted masking characters in the diff output, got: %q", diffOutput)
+	}
+}

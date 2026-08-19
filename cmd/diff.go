@@ -170,7 +170,7 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 
 		options := &diff.Options{
 			OutputContext: -1,
-			ShowSecrets:   true,
+			ShowSecrets:   false,
 		}
 
 		diff.Manifests(oldIndex, newIndex, options, stdout)
@@ -335,7 +335,7 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 
 		options := &diff.Options{
 			OutputContext: -1,
-			ShowSecrets:   true,
+			ShowSecrets:   false,
 		}
 
 		diff.Manifests(oldIndex, newIndex, options, stdout)

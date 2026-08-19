@@ -56,6 +56,9 @@ Perform a helm template on a pnbapp directory in the current working tree and a 
 
 TODO: add helm-diff diff output format
 TODO: support diffing raw Kubernetes manifest files as well as helm templates in both the diff commands (so we can helmdiff large kubernetes manifests in a similar way to how we diff helm charts/releases)
+TODO: consider adding a `--[no-]show-secrets` option to the diff commands
+TODO: consider how to mask secrets in non-helmdiff diff modes
+TODO: consider masking secrets in template output (without breaking the ability to pipe the template output directly to `kubectl apply -f -`)
 
 ### `pnbapp diff dir`
 
