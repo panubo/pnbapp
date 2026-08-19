@@ -81,8 +81,9 @@ func TestDiffGitCmdRun_Success(t *testing.T) {
 
 	var stdoutBuf bytes.Buffer
 	cmd := &DiffGitCmd{
-		Base: "main",
-		Path: tempDir,
+		Base:     "main",
+		Path:     tempDir,
+		DiffMode: "diff",
 	}
 	globals := &Globals{
 		Stdout: &stdoutBuf,
@@ -209,8 +210,9 @@ func TestDiffDirCmdRun_Success(t *testing.T) {
 
 	var stdoutBuf bytes.Buffer
 	cmd := &DiffDirCmd{
-		Dir1: dir1,
-		Dir2: dir2,
+		Dir1:     dir1,
+		Dir2:     dir2,
+		DiffMode: "diff",
 	}
 	globals := &Globals{
 		Stdout: &stdoutBuf,
@@ -369,4 +371,101 @@ func TestDiffGitCmdRun_ImageTagPropagation(t *testing.T) {
 			)
 		}
 	})
+}
+
+func TestDiffGitCmdRun_HelmDiffMode(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	var capturedCommands []string
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			fullCmd := name + " " + strings.Join(args, " ")
+			capturedCommands = append(capturedCommands, fullCmd)
+
+			if name == "helm" {
+				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+			}
+
+			if name == "git" {
+				if args[2] == "rev-parse" && args[3] == "--show-toplevel" {
+					return []byte("/my/git/repo"), nil
+				}
+				if args[2] == "rev-parse" && args[3] == "--show-prefix" {
+					return []byte("apps/prod/test-app/"), nil
+				}
+				if args[2] == "rev-parse" && args[3] == "--verify" {
+					return []byte("abcdef123456"), nil
+				}
+				if args[2] == "worktree" && args[3] == "add" {
+					targetDir := filepath.Join(args[5], "apps/prod/test-app")
+					_ = os.MkdirAll(targetDir, 0700)
+					_ = os.WriteFile(
+						filepath.Join(targetDir, "config.yaml"),
+						[]byte("chart: mychart\nrepoURL: https://example.com/charts\n"),
+						0600,
+					)
+				}
+			}
+			return nil, nil
+		},
+		RunStreamFunc: func(ctx context.Context, stdout, stderr io.Writer, stdin io.Reader, name string, args ...string) error {
+			fullCmd := name + " " + strings.Join(args, " ")
+			capturedCommands = append(capturedCommands, fullCmd)
+
+			if name == "helm" {
+				if strings.Contains(args[len(args)-1], "pnbapp-diff") {
+					_, _ = stdout.Write(
+						[]byte("apiVersion: v1\nkind: Pod\nmetadata:\n  name: base-pod\n"),
+					)
+				} else {
+					_, _ = stdout.Write(
+						[]byte("apiVersion: v1\nkind: Pod\nmetadata:\n  name: local-pod\n"),
+					)
+				}
+				return nil
+			}
+			return nil
+		},
+	}
+
+	tempDir := filepath.Join(t.TempDir(), "apps", "prod", "test-app")
+	err := os.MkdirAll(tempDir, 0700)
+	if err != nil {
+		t.Fatalf("failed to create temp app dir: %v", err)
+	}
+
+	configPath := filepath.Join(tempDir, "config.yaml")
+	_ = os.WriteFile(
+		configPath,
+		[]byte("chart: mychart\nrepoURL: https://example.com/charts\n"),
+		0600,
+	)
+
+	var stdoutBuf bytes.Buffer
+	cmd := &DiffGitCmd{
+		Base:     "main",
+		Path:     tempDir,
+		DiffMode: "helm-diff",
+	}
+	globals := &Globals{
+		Stdout: &stdoutBuf,
+		Stderr: io.Discard,
+	}
+
+	err = cmd.Run(globals)
+	if err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+
+	for _, c := range capturedCommands {
+		if strings.HasPrefix(c, "diff ") {
+			t.Error("expected external diff command to not be executed in helm-diff mode")
+		}
+	}
+
+	diffOutput := stdoutBuf.String()
+	if !strings.Contains(diffOutput, "base-pod") && !strings.Contains(diffOutput, "local-pod") {
+		t.Errorf("unexpected helm-diff output: %q", diffOutput)
+	}
 }

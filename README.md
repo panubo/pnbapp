@@ -52,8 +52,10 @@ Perform a helm template on a pnbapp directory in the current working tree and a 
 - **`--base`**: Git ref/branch to compare against (default: `main`).
 - **`--image-tag`**: Docker image tag to inject.
 - **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled).
+- **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
 
 TODO: add helm-diff diff output format
+TODO: support diffing raw Kubernetes manifest files as well as helm templates in both the diff commands (so we can helmdiff large kubernetes manifests in a similar way to how we diff helm charts/releases)
 
 ### `pnbapp diff dir`
 
@@ -62,6 +64,7 @@ Performs a helm template on two pnbapp directories and diffs the manifests.
 #### Command Flags:
 - **`--image-tag`**: Docker image tag to inject.
 - **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled).
+- **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
 
 ### `pnbapp install` (NOT YET IMPLEMENTED) (LEGACY)
 

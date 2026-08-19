@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/panubo/pnbapp/pkg/helmdiff/diff"
+	"github.com/panubo/pnbapp/pkg/helmdiff/manifest"
 	"github.com/panubo/pnbapp/pkg/sys"
 )
 
@@ -22,9 +24,10 @@ type DiffCmd struct {
 // DiffGitCmd implements the "diff git" subcommand.
 type DiffGitCmd struct {
 	Base        string `name:"base"        help:"Git ref/branch to compare against."     default:"main"`
-	Path        string `                   help:"Path to the app directory."             default:"."    arg:"" optional:""`
+	Path        string `                   help:"Path to the app directory."             default:"."         arg:"" optional:""`
 	ImageTag    string `name:"image-tag"   help:"Docker image tag to inject."`
-	Kubeconform bool   `name:"kubeconform" help:"Validate YAML output with kubeconform." default:"true"                    negatable:""`
+	Kubeconform bool   `name:"kubeconform" help:"Validate YAML output with kubeconform." default:"true"                         negatable:""`
+	DiffMode    string `name:"diff-mode"   help:"Diff mode to use (diff, helm-diff)."    default:"helm-diff"                                 enum:"diff,helm-diff"`
 }
 
 // Run executes the git diff.
@@ -150,22 +153,7 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 		return fmt.Errorf("failed to template local version: %w", localErr)
 	}
 
-	// Write both outputs to secure temporary files inside tmpDir to compare using system diff
-	baseOutPath := filepath.Join(tmpDir, "base_template_output.yaml")
-	localOutPath := filepath.Join(tmpDir, "local_template_output.yaml")
-
-	err = os.WriteFile(baseOutPath, baseBuf.Bytes(), 0600)
-	if err != nil {
-		return fmt.Errorf("failed to write base template output: %w", err)
-	}
-
-	err = os.WriteFile(localOutPath, localBuf.Bytes(), 0600)
-	if err != nil {
-		return fmt.Errorf("failed to write local template output: %w", err)
-	}
-
-	// Execute system diff --color -u base_template_output.yaml local_template_output.yaml
-	// System diff is extremely portable and provides standard colored output
+	// Execute diff based on DiffMode
 	stdout := g.Stdout
 	if stdout == nil {
 		stdout = os.Stdout
@@ -175,18 +163,45 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 		stderr = os.Stderr
 	}
 
-	// #nosec G204 -- system diff is run against controlled temp files inside a secure temp directory
-	_ = sys.Runner.RunStream(
-		ctx,
-		stdout,
-		stderr,
-		nil,
-		"diff",
-		"--color",
-		"-u",
-		baseOutPath,
-		localOutPath,
-	)
+	if d.DiffMode == "helm-diff" {
+		// Use native helm-diff manifest-based comparison
+		oldIndex := manifest.Parse(baseBuf.Bytes(), "default", true)
+		newIndex := manifest.Parse(localBuf.Bytes(), "default", true)
+
+		options := &diff.Options{
+			OutputContext: -1,
+			ShowSecrets:   true,
+		}
+
+		diff.Manifests(oldIndex, newIndex, options, stdout)
+	} else {
+		// Existing system diff mode (using tmpDir files)
+		baseOutPath := filepath.Join(tmpDir, "base_template_output.yaml")
+		localOutPath := filepath.Join(tmpDir, "local_template_output.yaml")
+
+		err = os.WriteFile(baseOutPath, baseBuf.Bytes(), 0600)
+		if err != nil {
+			return fmt.Errorf("failed to write base template output: %w", err)
+		}
+
+		err = os.WriteFile(localOutPath, localBuf.Bytes(), 0600)
+		if err != nil {
+			return fmt.Errorf("failed to write local template output: %w", err)
+		}
+
+		// #nosec G204 -- system diff is run against controlled temp files inside a secure temp directory
+		_ = sys.Runner.RunStream(
+			ctx,
+			stdout,
+			stderr,
+			nil,
+			"diff",
+			"--color",
+			"-u",
+			baseOutPath,
+			localOutPath,
+		)
+	}
 
 	if cmdBase.SopsRequired || cmdLocal.SopsRequired {
 		_, _ = fmt.Fprintln(stderr, "WARNING: SOPS decryption was required but SOPS is disabled.")
@@ -200,7 +215,8 @@ type DiffDirCmd struct {
 	Dir1        string `arg:"" help:"First directory to template."`
 	Dir2        string `arg:"" help:"Second directory to template."`
 	ImageTag    string `       help:"Docker image tag to inject."            name:"image-tag"`
-	Kubeconform bool   `       help:"Validate YAML output with kubeconform." name:"kubeconform" default:"true" negatable:""`
+	Kubeconform bool   `       help:"Validate YAML output with kubeconform." name:"kubeconform" default:"true"      negatable:""`
+	DiffMode    string `       help:"Diff mode to use (diff, helm-diff)."    name:"diff-mode"   default:"helm-diff"              enum:"diff,helm-diff"`
 }
 
 // Run executes the directory diff.
@@ -302,21 +318,7 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 		return fmt.Errorf("failed to template directory %s: %w", d.Dir2, dir2Err)
 	}
 
-	// Write both outputs to secure temporary files inside tmpDir to compare using system diff
-	outPath1 := filepath.Join(tmpDir, "dir1_template_output.yaml")
-	outPath2 := filepath.Join(tmpDir, "dir2_template_output.yaml")
-
-	err = os.WriteFile(outPath1, dir1Buf.Bytes(), 0600)
-	if err != nil {
-		return fmt.Errorf("failed to write dir1 template output: %w", err)
-	}
-
-	err = os.WriteFile(outPath2, dir2Buf.Bytes(), 0600)
-	if err != nil {
-		return fmt.Errorf("failed to write dir2 template output: %w", err)
-	}
-
-	// Execute system diff --color -u dir1_template_output.yaml dir2_template_output.yaml
+	// Execute diff based on DiffMode
 	stdout := g.Stdout
 	if stdout == nil {
 		stdout = os.Stdout
@@ -326,8 +328,45 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 		stderr = os.Stderr
 	}
 
-	// #nosec G204 -- system diff is run against controlled temp files inside a secure temp directory
-	_ = sys.Runner.RunStream(ctx, stdout, stderr, nil, "diff", "--color", "-u", outPath1, outPath2)
+	if d.DiffMode == "helm-diff" {
+		// Use native helm-diff manifest-based comparison
+		oldIndex := manifest.Parse(dir1Buf.Bytes(), "default", true)
+		newIndex := manifest.Parse(dir2Buf.Bytes(), "default", true)
+
+		options := &diff.Options{
+			OutputContext: -1,
+			ShowSecrets:   true,
+		}
+
+		diff.Manifests(oldIndex, newIndex, options, stdout)
+	} else {
+		// Existing system diff mode (using tmpDir files)
+		outPath1 := filepath.Join(tmpDir, "dir1_template_output.yaml")
+		outPath2 := filepath.Join(tmpDir, "dir2_template_output.yaml")
+
+		err = os.WriteFile(outPath1, dir1Buf.Bytes(), 0600)
+		if err != nil {
+			return fmt.Errorf("failed to write dir1 template output: %w", err)
+		}
+
+		err = os.WriteFile(outPath2, dir2Buf.Bytes(), 0600)
+		if err != nil {
+			return fmt.Errorf("failed to write dir2 template output: %w", err)
+		}
+
+		// #nosec G204 -- system diff is run against controlled temp files inside a secure temp directory
+		_ = sys.Runner.RunStream(
+			ctx,
+			stdout,
+			stderr,
+			nil,
+			"diff",
+			"--color",
+			"-u",
+			outPath1,
+			outPath2,
+		)
+	}
 
 	if cmd1.SopsRequired || cmd2.SopsRequired {
 		_, _ = fmt.Fprintln(stderr, "WARNING: SOPS decryption was required but SOPS is disabled.")
