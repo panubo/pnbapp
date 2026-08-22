@@ -212,6 +212,60 @@ func TestBuildTemplateArgs(t *testing.T) {
 	}
 }
 
+func TestBuildTemplateArgs_ExtraValues(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	sys.Runner = &MockCommandRunner{
+		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "git" && args[3] == "--show-toplevel" {
+				return []byte("/my/git/repo"), nil
+			}
+			if name == "git" && args[3] == "--show-prefix" {
+				return []byte("apps/prod/myproject/mychart/"), nil
+			}
+			return nil, nil
+		},
+	}
+
+	tempDir := t.TempDir()
+	extraFile1 := filepath.Join(tempDir, "values-extra1.yaml")
+	_ = os.WriteFile(extraFile1, []byte("key: value1\n"), 0600)
+
+	cfg := &app.Config{
+		Chart:          "mychart",
+		RepoURL:        "https://example.com/charts",
+		TargetRevision: "1.2.3",
+		ExtraValues:    []string{"values-extra1.yaml"},
+	}
+
+	args, _, sopsRequired, err := BuildTemplateArgs(
+		context.Background(),
+		tempDir,
+		cfg,
+		"1.33",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if sopsRequired {
+		t.Error("expected sopsRequired to be false, got true")
+	}
+
+	foundExtra := false
+	for i, arg := range args {
+		if arg == "-f" && filepath.Base(args[i+1]) == "values-extra1.yaml" {
+			foundExtra = true
+			break
+		}
+	}
+	if !foundExtra {
+		t.Errorf("expected extraValues file to be passed, but got args: %v", args)
+	}
+}
+
 func TestBuildLegacyTemplateArgs(t *testing.T) {
 	originalRunner := sys.Runner
 	defer func() { sys.Runner = originalRunner }()

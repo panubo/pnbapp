@@ -182,6 +182,38 @@ func BuildTemplateArgs(
 		}
 	}
 
+	// Extra values files
+	for _, item := range cfg.ExtraValues {
+		path := filepath.Join(appDir, item)
+		if _, err := os.Stat(path); err == nil {
+			if sops.IsSopsFile(path) {
+				if sopsEnabled {
+					args = append(args, "-f", "secrets://"+path)
+				} else {
+					sopsRequired = true
+					// --no-sops is passed! Perform fake sops cleaning!
+					cleanedData, err := sops.CleanFakeFile(path)
+					if err == nil {
+						if tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml"); err == nil {
+							_ = tmpF.Close()
+							if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
+								tempFiles = append(tempFiles, tmpF.Name())
+								args = append(args, "-f", tmpF.Name())
+								continue
+							}
+						}
+					}
+					// Fallback if cleaning fails
+					args = append(args, "-f", path)
+				}
+			} else {
+				args = append(args, "-f", path)
+			}
+		} else {
+			return nil, nil, false, fmt.Errorf("extraValues file does not exist: %s", path)
+		}
+	}
+
 	// Target revision / version
 	targetRevision := cfg.TargetRevision
 	if targetRevision == "" {
