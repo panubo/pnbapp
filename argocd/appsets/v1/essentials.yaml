@@ -1,0 +1,133 @@
+# pnbapp https://github.com/panubo/pnbapp/tree/main/argocd/appsets
+# AppSet Essentials v1
+# Copyright 2026 Volt Grid Pty Ltd t/a Panubo
+# Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  name: essentials
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=default"]
+  generators:
+    - matrix:
+        generators:
+          - git:
+              repoURL: ssh://git@github.com/panubo/kubernetes_CHANGEME.git
+              revision: "HEAD"
+              requeueAfterSeconds: 20
+              files:
+                - path: "essentials/**/config.yaml"
+              values:
+                project: "{{index .path.segments 1}}"
+                app_path: "{{.path.path}}"
+                name: "{{.path.basename}}"
+          - clusters:
+              selector:
+                matchLabels:
+                  argocd.argoproj.io/secret-type: cluster
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: 'essential-{{ default ( printf "%s-%s" .name ( .values.app_path | replace "/" "-" | trimPrefix ( printf "essentials-%s-" .values.project ) ) ) .appName }}'
+      namespace: argocd
+    spec:
+      destination:
+        namespace: '{{ default ( .values.app_path | replace "/" "-" | trimPrefix ( printf "essentials-%s-" .values.project ) ) .destNamespace }}'
+        name: '{{ default .name .destServer }}'
+      project: '{{ .values.project }}'
+      syncPolicy:
+        automated:
+          allowEmpty: true
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 30
+          backoff:
+            duration: 20s
+            factor: 1
+            maxDuration: 20s
+        syncOptions:
+          - CreateNamespace=true
+  templatePatch: |
+    metadata:
+      labels:
+        app.kubernetes.io/name: 'essential-{{ default ( printf "%s-%s" .name ( .values.app_path | replace "/" "-" | trimPrefix ( printf "essentials-%s-" .values.project ) ) ) .appName }}'
+        argocd.argoproj.io/project: '{{ .values.project }}'
+        {{- range $key, $value := .labels }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+      annotations:
+        {{- range $key, $value := .annotations }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+    spec:
+      destination:
+        name: '{{ default .name .destServer }}'
+        {{- if ne .createNamespace false }}
+        namespace: '{{ default ( .values.app_path | replace "/" "-" | trimPrefix ( printf "essentials-%s-" .values.project ) ) .destNamespace }}'
+        {{- else }}
+        namespace: null
+        {{- end }}
+      {{- if eq (default "ssh://git@github.com/panubo/kubernetes_CHANGEME.git" .repoURL) "ssh://git@github.com/panubo/kubernetes_CHANGEME.git" }}
+      source:
+        path: 'charts/{{ .chart }}'
+        repoURL: 'ssh://git@github.com/panubo/kubernetes_CHANGEME.git'
+        targetRevision: '{{ default "HEAD" .targetRevision }}'
+        helm:
+          releaseName: '{{ default .values.name .releaseName }}'
+          valueFiles:
+            - '{{ .values.app_path }}/values-base.yaml'
+            - '{{ .values.app_path }}/values.yaml'
+            - '{{ .values.app_path }}/secrets.yaml'
+            {{- range $i := .extraValues }}
+            - '{{ $.values.app_path }}/{{ $i }}'
+            {{- end }}
+          ignoreMissingValueFiles: true
+      {{- else }}
+      sources:
+        - repoURL: '{{ .repoURL }}'
+          chart: '{{ .chart }}'
+          targetRevision: '{{ default "HEAD" .targetRevision }}'
+          helm:
+            releaseName: '{{ default .values.name .releaseName }}'
+            valueFiles:
+              - '$values/{{ .values.app_path }}/values-base.yaml'
+              - '$values/{{ .values.app_path }}/values.yaml'
+              - '$values/{{ .values.app_path }}/secrets.yaml'
+              {{- range $i := .extraValues }}
+              - '$values/{{ $.values.app_path }}/{{ $i }}'
+              {{- end }}
+            ignoreMissingValueFiles: true
+        - repoURL: 'ssh://git@github.com/panubo/kubernetes_CHANGEME.git'
+          targetRevision: 'HEAD'
+          ref: values
+        {{- if eq .extrasDir true }}
+        - repoURL: 'ssh://git@github.com/panubo/kubernetes_CHANGEME.git'
+          targetRevision: 'HEAD'
+          path: '{{ .values.app_path }}/extras'
+        {{- end }}
+      {{- end }}
+      syncPolicy:
+        automated:
+        {{- if ne .autoSync false }}
+          allowEmpty: true
+          prune: false
+          selfHeal: false
+        {{- end }}
+        syncOptions:
+        {{- if ne .createNamespace false }}
+          - CreateNamespace=true
+        {{- end }}
+        {{- range .additionalSyncOptions }}
+          - {{ . }}
+        {{- end }}
+      {{- if .ignoreDifferences }}
+      ignoreDifferences:
+    {{ toYaml .ignoreDifferences | indent 4 }}
+      {{- end }}

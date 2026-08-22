@@ -1,0 +1,38 @@
+# pnbapp https://github.com/panubo/pnbapp/tree/main/argocd/appsets
+# AppSet Cluster Resources v1
+# Copyright 2026 Volt Grid Pty Ltd t/a Panubo
+# Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  name: cluster-resources
+  namespace: argocd
+spec:
+  generators:
+    - clusters:
+        selector:
+          matchLabels:
+            argocd.argoproj.io/secret-type: cluster
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: '{{name}}'
+        argocd.argoproj.io/project: system
+      name: cluster-resources-{{name}}
+      namespace: argocd
+    spec:
+      destination:
+        name: '{{name}}'
+      project: system
+      source:
+        path: cluster-resources/{{name}}
+        repoURL: ssh://git@github.com/panubo/kubernetes_CHANGEME.git
+      syncPolicy:
+        automated:
+          allowEmpty: true
+          selfHeal: true
