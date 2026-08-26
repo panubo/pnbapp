@@ -356,8 +356,12 @@ func BuildLegacyTemplateArgs(
 	}
 	repoDir := strings.TrimSpace(string(toplevelOut))
 
-	appName := filepath.Base(appDir)
-	appEnv := filepath.Base(filepath.Dir(appDir))
+	absAppDir, err := filepath.Abs(appDir)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("failed to get absolute path of %s: %w", appDir, err)
+	}
+	appName := filepath.Base(absAppDir)
+	appEnv := filepath.Base(filepath.Dir(absAppDir))
 
 	var args []string
 	var tempFiles []string
@@ -645,8 +649,12 @@ func BuildLegacyInstallArgs(
 	}
 	repoDir := strings.TrimSpace(string(toplevelOut))
 
-	appName := filepath.Base(appDir)
-	appEnv := filepath.Base(filepath.Dir(appDir))
+	absAppDir, err := filepath.Abs(appDir)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("failed to get absolute path of %s: %w", appDir, err)
+	}
+	appName := filepath.Base(absAppDir)
+	appEnv := filepath.Base(filepath.Dir(absAppDir))
 
 	var args []string
 	var tempFiles []string
