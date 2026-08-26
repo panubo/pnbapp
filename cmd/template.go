@@ -93,6 +93,9 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	if err := helm.VerifyVersion(ctx); err != nil {
 		return err
 	}
+	if err := helm.VerifySecretsPlugin(ctx); err != nil {
+		return err
+	}
 
 	// Get absolute path of c.Path for APP_VALUES_PATH and post-renderer
 	absPath, err := filepath.Abs(c.Path)

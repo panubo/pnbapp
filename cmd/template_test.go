@@ -20,7 +20,16 @@ type MockCommandRunner struct {
 
 func (m *MockCommandRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if m.RunFunc != nil {
-		return m.RunFunc(ctx, name, args...)
+		out, err := m.RunFunc(ctx, name, args...)
+		if out != nil || err != nil {
+			return out, err
+		}
+	}
+	if name == "helm" && len(args) == 1 && args[0] == "version" {
+		return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
+	}
+	if name == "helm" && len(args) >= 2 && args[0] == "plugin" && args[1] == "list" {
+		return []byte("secrets\t4.6.5\ndiff\t3.15.11\n"), nil
 	}
 	return nil, nil
 }

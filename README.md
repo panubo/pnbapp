@@ -69,15 +69,17 @@ Performs a helm template on two pnbapp directories and diffs the manifests.
 - **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled).
 - **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
 
-### `pnbapp install` (NOT YET IMPLEMENTED) (LEGACY)
+### `pnbapp install`
 
-```
-OK lets have a go at implementing one of the most important commands `pnbapp install`. This command is a replacement of scripts/helm-install.sh. We'll need a --diff arg which will use `helm diff upgrade` and we'll need a --reinstall arg which replicates what scripts/helm-reinstall.sh does.
-```
+Performs a `helm upgrade --install` on a pnbapp directory (supporting both legacy and modern config formats).
 
-Performs a `helm upgrade --install` on a pnbapp directory.
-
-Supports `--diff` to use helm-diff instead of upgrade, `--reinstall` pulls image.tag from the live environment to pass back in (only supported for LEGACY config format)
+#### Command Flags:
+- **`--image-tag`**: Docker image tag to inject.
+- **`--[no-]create-namespace`**: Create the target namespace if it does not exist (default: enabled). Disabled during `--diff`.
+- **`--diff`**: Runs `helm diff upgrade --install` instead of applying the changes.
+- **`--reinstall`**: Looks up the currently installed image tag in-cluster using the configured `IMAGE_TAG_PATH` / `x-image-tag-path` and redeploys using that same tag.
+- **`--additional-args`**: Custom additional arguments to pass directly to `helm upgrade` (e.g., `--timeout 300s --no-hooks`). Ignored during `--diff`.
+- **`--[no-]server-check`**: Enable or disable target Kubernetes cluster name (`K8S_CONTEXT` / `x-k8s-server`) verification checks (default: enabled).
 
 ### `pnbapp validate`
 

@@ -20,7 +20,13 @@ type MockCommandRunner struct {
 
 func (m *MockCommandRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if m.RunFunc != nil {
-		return m.RunFunc(ctx, name, args...)
+		out, err := m.RunFunc(ctx, name, args...)
+		if out != nil || err != nil {
+			return out, err
+		}
+	}
+	if name == "helm" && len(args) >= 2 && args[0] == "plugin" && args[1] == "list" {
+		return []byte("secrets\t4.6.5\ndiff\t3.15.11\n"), nil
 	}
 	return nil, nil
 }
@@ -75,6 +81,88 @@ func TestVerifyVersion(t *testing.T) {
 		err := VerifyVersion(context.Background())
 		if err == nil {
 			t.Error("expected error for missing helm binary")
+		}
+	})
+}
+
+func TestVerifySecretsPlugin(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	t.Run("secrets plugin installed", func(t *testing.T) {
+		sys.Runner = &MockCommandRunner{
+			RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				return []byte("secrets\t4.6.5\n"), nil
+			},
+		}
+		err := VerifySecretsPlugin(context.Background())
+		if err != nil {
+			t.Errorf("expected no error, got %v", err)
+		}
+	})
+
+	t.Run("secrets plugin missing", func(t *testing.T) {
+		sys.Runner = &MockCommandRunner{
+			RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				return []byte("diff\t3.15.11\n"), nil
+			},
+		}
+		err := VerifySecretsPlugin(context.Background())
+		if err == nil {
+			t.Error("expected error for missing secrets plugin")
+			return
+		}
+		if !strings.Contains(err.Error(), "helm 'secrets' plugin is not installed") {
+			t.Errorf("unexpected error message: %v", err)
+		}
+	})
+}
+
+func TestVerifyDiffPlugin(t *testing.T) {
+	originalRunner := sys.Runner
+	defer func() { sys.Runner = originalRunner }()
+
+	t.Run("valid diff version", func(t *testing.T) {
+		sys.Runner = &MockCommandRunner{
+			RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				return []byte("diff\t3.15.11\n"), nil
+			},
+		}
+		err := VerifyDiffPlugin(context.Background())
+		if err != nil {
+			t.Errorf("expected no error, got %v", err)
+		}
+	})
+
+	t.Run("invalid older diff version", func(t *testing.T) {
+		sys.Runner = &MockCommandRunner{
+			RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				return []byte("diff\t3.6.9\n"), nil
+			},
+		}
+		err := VerifyDiffPlugin(context.Background())
+		if err == nil {
+			t.Error("expected error for old diff version")
+			return
+		}
+		if !strings.Contains(err.Error(), "version 3.6.9 is not supported") {
+			t.Errorf("unexpected error message: %v", err)
+		}
+	})
+
+	t.Run("diff plugin missing", func(t *testing.T) {
+		sys.Runner = &MockCommandRunner{
+			RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				return []byte("secrets\t4.6.5\n"), nil
+			},
+		}
+		err := VerifyDiffPlugin(context.Background())
+		if err == nil {
+			t.Error("expected error for missing diff plugin")
+			return
+		}
+		if !strings.Contains(err.Error(), "helm 'diff' plugin is not installed") {
+			t.Errorf("unexpected error message: %v", err)
 		}
 	})
 }

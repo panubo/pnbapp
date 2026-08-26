@@ -23,7 +23,7 @@ func TestDiffGitCmdRun_Success(t *testing.T) {
 			fullCmd := name + " " + strings.Join(args, " ")
 			capturedCommands = append(capturedCommands, fullCmd)
 
-			if name == "helm" {
+			if name == "helm" && len(args) > 0 && args[0] == "version" {
 				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
 			}
 
@@ -160,7 +160,7 @@ func TestDiffDirCmdRun_Success(t *testing.T) {
 			fullCmd := name + " " + strings.Join(args, " ")
 			capturedCommands = append(capturedCommands, fullCmd)
 
-			if name == "helm" {
+			if name == "helm" && len(args) > 0 && args[0] == "version" {
 				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
 			}
 			if name == "git" {
@@ -383,7 +383,7 @@ func TestDiffGitCmdRun_HelmDiffMode(t *testing.T) {
 			fullCmd := name + " " + strings.Join(args, " ")
 			capturedCommands = append(capturedCommands, fullCmd)
 
-			if name == "helm" {
+			if name == "helm" && len(args) > 0 && args[0] == "version" {
 				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
 			}
 

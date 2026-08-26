@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/panubo/pnbapp/pkg/helm"
 	"github.com/panubo/pnbapp/pkg/helmdiff/diff"
 	"github.com/panubo/pnbapp/pkg/helmdiff/manifest"
 	"github.com/panubo/pnbapp/pkg/sys"
@@ -36,6 +37,10 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 	}
 
 	ctx := context.Background()
+
+	if err := helm.VerifySecretsPlugin(ctx); err != nil {
+		return err
+	}
 
 	// Resolve absolute path of d.Path
 	appDir, err := filepath.Abs(d.Path)
@@ -241,6 +246,10 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 	}
 
 	ctx := context.Background()
+
+	if err := helm.VerifySecretsPlugin(ctx); err != nil {
+		return err
+	}
 
 	// Resolve absolute paths
 	absDir1, err := filepath.Abs(d.Dir1)
