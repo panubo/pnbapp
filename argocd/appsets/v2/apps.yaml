@@ -57,7 +57,7 @@ spec:
       finalizers: null
       {{- end }}
       labels:
-        app.kubernetes.io/name: 'app-{{ default ( printf "%s-%s-%s" .values.cluster .values.project ( .values.app_path | replace "/" "-" | trimPrefix ( printf "apps-%s-%s-" .values.cluster .values.project ) ) ) .appName }}'
+        app.kubernetes.io/name: 'app-{{ default ( printf "%s-%s-%s" .values.cluster .values.project ( .values.app_path | replace "/" "-" | trimPrefix ( printf "apps-%s-%s-" .values.cluster .values.project ) ) ) .appName | trunc 59 | trimSuffix "-" }}'
         argocd.argoproj.io/project: '{{ .values.project }}'
         argocd.argoproj.io/appset: 'apps'
         {{- range $key, $value := .labels }}
