@@ -2,8 +2,9 @@ export GOPATH := $(shell pwd)/.gopath
 export GOMODCACHE := $(shell pwd)/.gomodcache
 export GOCACHE := $(shell pwd)/.gocache
 export GOLANGCI_LINT_CACHE := $(shell pwd)/.golangci-lint-cache
+export GOTOOLCHAIN := go1.26.4+auto
 
-.PHONY: all build test lint snapshot clean schema
+.PHONY: all build test lint snapshot clean schema install-dev-deps
 
 all: lint test build schema
 
@@ -29,3 +30,12 @@ clean:
 	rm -rf dist/
 	-chmod -R +w .gopath/ .gomodcache/ .gocache/ .golangci-lint-cache/ 2>/dev/null || true
 	-rm -rf .gopath/ .gomodcache/ .gocache/ .golangci-lint-cache/ 2>/dev/null || true
+
+install-dev-deps:
+	@which brew > /dev/null || (echo "Error: Homebrew is required. Install from https://brew.sh" && exit 1)
+	@echo "Installing dev dependencies via Homebrew..."
+	brew install go golangci-lint goreleaser helm kubeconform kubernetes-cli sops
+	@echo "Installing required Helm plugins..."
+	helm plugin list | grep -q "diff" || helm plugin install --verify=false https://github.com/databus23/helm-diff
+	helm plugin list | grep -q "secrets" || helm plugin install --verify=false https://github.com/jkroepke/helm-secrets
+	@echo "All dev dependencies installed."

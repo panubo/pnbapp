@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -37,6 +38,7 @@ func TestVersionCmdRun(t *testing.T) {
 		"commit: abcdef",
 		"built: 2026-08-09T12:00:00Z",
 		"built by: test-builder",
+		"go version: " + runtime.Version(),
 	}
 
 	for _, expected := range expectedLines {

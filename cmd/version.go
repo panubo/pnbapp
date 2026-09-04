@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"runtime"
 )
 
 var (
@@ -36,5 +37,6 @@ func (v *VersionCmd) Run(g *Globals) error {
 	fmt.Printf("commit: %s\n", Commit)
 	fmt.Printf("built: %s\n", Date)
 	fmt.Printf("built by: %s\n", BuiltBy)
+	fmt.Printf("go version: %s\n", runtime.Version())
 	return nil
 }
