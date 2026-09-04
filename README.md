@@ -42,7 +42,30 @@ Performs a helm template on a pnbapp directory and outputs the templated Kuberne
 
 TODO: Add --recursive
 TODO: Add --output-dir
-TODO: Add --filter Kind=,Name=,Labels=,LabelValues= (multiple --filter gives OR options)
+
+#### Manifest Filtering (Conjunctive Normal Form AND/OR)
+
+The `template` subcommand supports a highly composable filtering engine to render only a subset of generated Kubernetes manifests:
+
+- **Comma-separated constraints within a single `--filter` flag act as logical `AND` boundaries**:
+  ```bash
+  pnbapp template --filter kind=Deployment,label:tier=backend
+  ```
+  *(Renders manifests that are Deployments **AND** have the label `tier=backend`)*
+
+- **Specifying multiple `--filter` flags acts as a logical `OR` boundary**:
+  ```bash
+  pnbapp template --filter kind=Deployment,label:tier=backend --filter kind=Service
+  ```
+  *(Renders manifests that are [Deployments **AND** `tier=backend`] **OR** are [Services])*
+
+- **Constraint Query Syntax**:
+  - `kind=<value>`: Filters by resource kind (case-insensitive, e.g. `kind=deployment`).
+  - `name=<value>`: Filters by resource metadata name (case-insensitive, e.g. `name=httpbin`).
+  - `label:<key>=<value>`: Filters by label key/value pair (e.g. `label:app=backend`).
+  - `label:<key>`: Checks for label key existence (e.g. `label:monitoring.coreos.com/scrape`).
+  - `annotation:<key>=<value>`: Filters by annotation key/value pair (e.g. `annotation:env=prod`).
+  - `annotation:<key>`: Checks for annotation key existence (e.g. `annotation:vault.hashicorp.com/agent-inject`).
 
 ### `pnbapp diff git`
 
