@@ -12,6 +12,7 @@ type Globals struct {
 	Verbose     bool      `name:"verbose"      help:"Enable verbose output."                             short:"v"`
 	KubeVersion string    `name:"kube-version" help:"Target Kubernetes version (default: 1.34)."                   default:"1.34" env:"TARGET_K8S_VERSION"`
 	Sops        bool      `name:"sops"         help:"Enable SOPS decryption of secrets (default: true)."           default:"true" env:"SOPS"               negatable:""`
+	Stdin       io.Reader `                                                                                                                                             kong:"-"`
 	Stdout      io.Writer `                                                                                                                                             kong:"-"`
 	Stderr      io.Writer `                                                                                                                                             kong:"-"`
 }

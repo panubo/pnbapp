@@ -15,6 +15,10 @@ type ValidateCmd struct {
 
 // Run executes the validate subcommand.
 func (c *ValidateCmd) Run(g *Globals) error {
+	stdout := g.Stdout
+	if stdout == nil {
+		stdout = os.Stdout
+	}
 	targetPath := c.Path
 
 	// Stat the path to check if it's a directory or a file.
@@ -33,7 +37,7 @@ func (c *ValidateCmd) Run(g *Globals) error {
 	}
 
 	if g.Verbose {
-		fmt.Printf("Reading and validating configuration file: %s\n", targetPath)
+		_, _ = fmt.Fprintf(stdout, "Reading and validating configuration file: %s\n", targetPath)
 	}
 
 	cfg, err := app.ReadFile(targetPath)
@@ -45,6 +49,6 @@ func (c *ValidateCmd) Run(g *Globals) error {
 		return fmt.Errorf("config validation failed: %w", err)
 	}
 
-	fmt.Printf("Config file %s is valid.\n", targetPath)
+	_, _ = fmt.Fprintf(stdout, "Config file %s is valid.\n", targetPath)
 	return nil
 }

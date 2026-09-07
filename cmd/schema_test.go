@@ -2,32 +2,20 @@ package cmd
 
 import (
 	"bytes"
-	"io"
-	"os"
 	"strings"
 	"testing"
 )
 
 func TestSchemaCmdRun(t *testing.T) {
-	// Redirect stdout to capture output
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-
+	var stdoutBuf bytes.Buffer
 	cmd := &SchemaCmd{}
-	globals := &Globals{}
+	globals := &Globals{Stdout: &stdoutBuf}
 
-	err := cmd.Run(globals)
-	if err != nil {
+	if err := cmd.Run(globals); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	_ = w.Close()
-	os.Stdout = old
-
-	var buf bytes.Buffer
-	_, _ = io.Copy(&buf, r)
-	output := buf.String()
+	output := stdoutBuf.String()
 
 	// Assert the output contains expected JSON Schema keywords and fields
 	expectedFields := []string{

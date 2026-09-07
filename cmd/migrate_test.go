@@ -2,35 +2,41 @@ package cmd
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/panubo/pnbapp/pkg/sys"
+	"github.com/panubo/pnbapp/internal/testutil"
 )
 
-func TestMigrateCmdRun_Success(t *testing.T) {
-	originalRunner := sys.Runner
-	defer func() { sys.Runner = originalRunner }()
+const helmRepoListJSON = `[{"name":"panubo","url":"https://panubo-charts.storage.googleapis.com"}]`
 
-	sys.Runner = &MockCommandRunner{
-		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-			if name == "helm" && len(args) >= 2 && args[0] == "repo" && args[1] == "list" {
-				return []byte(
-					`[{"name":"panubo","url":"https://panubo-charts.storage.googleapis.com"}]`,
-				), nil
-			}
-			return nil, nil
-		},
-	}
-
+// newMigrateEnv writes a legacy config.sh into a fresh temp dir and
+// registers the helm repo list handler.
+func newMigrateEnv(t *testing.T, shContent string) string {
+	t.Helper()
 	tempDir := t.TempDir()
+	if err := os.WriteFile(
+		filepath.Join(tempDir, "config.sh"),
+		[]byte(shContent),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	r := testutil.NewRunner(t).
+		On("helm", func(...string) ([]byte, error) {
+			return []byte(helmRepoListJSON), nil
+		}, "repo", "list")
+	r.On("git", func(...string) ([]byte, error) {
+		return []byte(tempDir), nil
+	}, "rev-parse", "--show-toplevel")
+	return tempDir
+}
 
-	// Write config.sh legacy format
-	shContent := []byte(`
+func TestMigrateCmdRun_Success(t *testing.T) {
+	tempDir := newMigrateEnv(t, `
 NAMESPACE="my-namespace"
 DEPLOYMENT_NAME="my-release"
 CHART_VERSION="1.2.3"
@@ -42,20 +48,22 @@ DOCKER_REGISTRY="registry.com"
 IMAGE_TAG_PATH="some-path"
 IMAGE_REPO_NAME="img-repo"
 `)
-	_ = os.WriteFile(filepath.Join(tempDir, "config.sh"), shContent, 0600)
 
 	// Create mock extras directory with a sops file
 	extrasDir := filepath.Join(tempDir, "extras")
-	_ = os.MkdirAll(extrasDir, 0700)
-	_ = os.WriteFile(filepath.Join(extrasDir, "secret.yaml"), []byte("sops:\n  version: 1\n"), 0600)
-
-	cmd := &MigrateCmd{
-		Path: tempDir,
+	if err := os.MkdirAll(extrasDir, 0700); err != nil {
+		t.Fatal(err)
 	}
+	if err := os.WriteFile(
+		filepath.Join(extrasDir, "secret.yaml"), []byte("sops:\n  version: 1\n"), 0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := &MigrateCmd{Path: tempDir}
 	globals := &Globals{}
 
-	err := cmd.Run(globals)
-	if err != nil {
+	if err := cmd.Run(globals); err != nil {
 		t.Fatalf("unexpected migration error: %v", err)
 	}
 
@@ -97,58 +105,26 @@ IMAGE_REPO_NAME="img-repo"
 }
 
 func TestMigrateCmdRun_DryRun(t *testing.T) {
-	originalRunner := sys.Runner
-	defer func() { sys.Runner = originalRunner }()
-
-	sys.Runner = &MockCommandRunner{
-		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-			if name == "helm" && len(args) >= 2 && args[0] == "repo" && args[1] == "list" {
-				return []byte(
-					`[{"name":"panubo","url":"https://panubo-charts.storage.googleapis.com"}]`,
-				), nil
-			}
-			return nil, nil
-		},
-	}
-
-	tempDir := t.TempDir()
-
-	// Write config.sh legacy format
-	shContent := []byte(`
+	tempDir := newMigrateEnv(t, `
 NAMESPACE="my-namespace"
 DEPLOYMENT_NAME="my-release"
 `)
-	_ = os.WriteFile(filepath.Join(tempDir, "config.sh"), shContent, 0600)
 
-	// Redirect stderr to capture the dryrun yaml dump
-	old := os.Stderr
-	r, w, _ := os.Pipe()
-	os.Stderr = w
+	var stderrBuf bytes.Buffer
+	cmd := &MigrateCmd{Path: tempDir}
+	globals := &Globals{DryRun: true, Stderr: &stderrBuf}
 
-	cmd := &MigrateCmd{
-		Path: tempDir,
-	}
-	globals := &Globals{
-		DryRun: true,
-	}
-
-	err := cmd.Run(globals)
-	if err != nil {
+	if err := cmd.Run(globals); err != nil {
 		t.Fatalf("unexpected migration error in dry-run mode: %v", err)
 	}
-
-	_ = w.Close()
-	os.Stderr = old
-
-	var buf bytes.Buffer
-	_, _ = io.Copy(&buf, r)
-	output := buf.String()
 
 	// Verify config.yaml was NOT created on disk!
 	yamlPath := filepath.Join(tempDir, "config.yaml")
 	if _, err := os.Stat(yamlPath); err == nil {
 		t.Fatal("expected config.yaml to NOT be created under dry-run mode, but it was found")
 	}
+
+	output := stderrBuf.String()
 
 	// Verify dry-run output contains warning trace and correct mapped keys
 	if !strings.Contains(output, "+ [Dryrun] Source legacy config.sh") {
@@ -172,5 +148,15 @@ DEPLOYMENT_NAME="my-release"
 		if !strings.Contains(output, expected) {
 			t.Errorf("expected dry-run output to contain %q, got:\n%s", expected, output)
 		}
+	}
+}
+
+func TestMigrateCmdRun_MissingConfig(t *testing.T) {
+	tempDir := t.TempDir()
+
+	cmd := &MigrateCmd{Path: tempDir}
+	err := cmd.Run(&Globals{Stderr: io.Discard})
+	if err == nil {
+		t.Fatal("expected error when no config.sh exists, got nil")
 	}
 }

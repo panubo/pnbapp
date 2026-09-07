@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"bytes"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,33 +13,19 @@ func TestValidateCmdRun_DirWithConfig(t *testing.T) {
 
 	// Write a valid config.yaml inside the temp directory
 	configContent := []byte("chart: test-chart\n")
-	err := os.WriteFile(filepath.Join(tempDir, "config.yaml"), configContent, 0600)
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(tempDir, "config.yaml"), configContent, 0600); err != nil {
 		t.Fatalf("failed to write test config.yaml: %v", err)
 	}
 
-	// Redirect stdout
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
+	var stdoutBuf bytes.Buffer
+	cmd := &ValidateCmd{Path: tempDir}
+	globals := &Globals{Verbose: true, Stdout: &stdoutBuf}
 
-	cmd := &ValidateCmd{
-		Path: tempDir,
-	}
-	globals := &Globals{Verbose: true}
-
-	err = cmd.Run(globals)
-	if err != nil {
+	if err := cmd.Run(globals); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	_ = w.Close()
-	os.Stdout = old
-
-	var buf bytes.Buffer
-	_, _ = io.Copy(&buf, r)
-	output := buf.String()
-
+	output := stdoutBuf.String()
 	expectedFile := filepath.Join(tempDir, "config.yaml")
 	if !strings.Contains(output, "Reading and validating configuration file") ||
 		!strings.Contains(output, expectedFile) {
@@ -56,34 +41,20 @@ func TestValidateCmdRun_DirectFile(t *testing.T) {
 
 	configPath := filepath.Join(tempDir, "my-custom-config.yaml")
 	configContent := []byte("chart: test-chart\n")
-	err := os.WriteFile(configPath, configContent, 0600)
-	if err != nil {
+	if err := os.WriteFile(configPath, configContent, 0600); err != nil {
 		t.Fatalf("failed to write test config.yaml: %v", err)
 	}
 
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
+	var stdoutBuf bytes.Buffer
+	cmd := &ValidateCmd{Path: configPath}
+	globals := &Globals{Stdout: &stdoutBuf}
 
-	cmd := &ValidateCmd{
-		Path: configPath,
-	}
-	globals := &Globals{}
-
-	err = cmd.Run(globals)
-	if err != nil {
+	if err := cmd.Run(globals); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	_ = w.Close()
-	os.Stdout = old
-
-	var buf bytes.Buffer
-	_, _ = io.Copy(&buf, r)
-	output := buf.String()
-
-	if !strings.Contains(output, "is valid") {
-		t.Errorf("expected validation success message, got: %q", output)
+	if !strings.Contains(stdoutBuf.String(), "is valid") {
+		t.Errorf("expected validation success message, got: %q", stdoutBuf.String())
 	}
 }
 
@@ -92,17 +63,14 @@ func TestValidateCmdRun_MissingChartField(t *testing.T) {
 
 	configPath := filepath.Join(tempDir, "config.yaml")
 	configContent := []byte("repoURL: https://example.com\n")
-	err := os.WriteFile(configPath, configContent, 0600)
-	if err != nil {
+	if err := os.WriteFile(configPath, configContent, 0600); err != nil {
 		t.Fatalf("failed to write test config.yaml: %v", err)
 	}
 
-	cmd := &ValidateCmd{
-		Path: configPath,
-	}
+	cmd := &ValidateCmd{Path: configPath}
 	globals := &Globals{}
 
-	err = cmd.Run(globals)
+	err := cmd.Run(globals)
 	if err == nil {
 		t.Fatal("expected error due to missing required 'chart' field, got nil")
 	}
@@ -116,17 +84,14 @@ func TestValidateCmdRun_UnknownField(t *testing.T) {
 
 	configPath := filepath.Join(tempDir, "config.yaml")
 	configContent := []byte("chart: test-chart\nunknownField: yes\n")
-	err := os.WriteFile(configPath, configContent, 0600)
-	if err != nil {
+	if err := os.WriteFile(configPath, configContent, 0600); err != nil {
 		t.Fatalf("failed to write test config.yaml: %v", err)
 	}
 
-	cmd := &ValidateCmd{
-		Path: configPath,
-	}
+	cmd := &ValidateCmd{Path: configPath}
 	globals := &Globals{}
 
-	err = cmd.Run(globals)
+	err := cmd.Run(globals)
 	if err == nil {
 		t.Fatal("expected error due to unknown field under strict mode, got nil")
 	}
@@ -135,10 +100,21 @@ func TestValidateCmdRun_UnknownField(t *testing.T) {
 	}
 }
 
-func TestValidateCmdRun_PathDoesNotExist(t *testing.T) {
-	cmd := &ValidateCmd{
-		Path: "this-path-does-not-exist",
+func TestValidateCmdRun_DirWithoutConfig(t *testing.T) {
+	tempDir := t.TempDir()
+
+	cmd := &ValidateCmd{Path: tempDir}
+	err := cmd.Run(&Globals{Stdout: os.Stderr})
+	if err == nil {
+		t.Fatal("expected error due to missing config.yaml in directory, got nil")
 	}
+	if !strings.Contains(err.Error(), "config.yaml not found in directory") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+}
+
+func TestValidateCmdRun_PathDoesNotExist(t *testing.T) {
+	cmd := &ValidateCmd{Path: "this-path-does-not-exist"}
 	globals := &Globals{}
 
 	err := cmd.Run(globals)

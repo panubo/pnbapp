@@ -25,22 +25,35 @@ type PostRendererCmd struct {
 
 // Run executes the post-renderer logic.
 func (p *PostRendererCmd) Run(g *Globals) error {
+	stdin := g.Stdin
+	if stdin == nil {
+		stdin = os.Stdin
+	}
+	stdout := g.Stdout
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+
 	// Read entire stdin into memory (usually very small, few megabytes at most)
-	inputData, err := io.ReadAll(os.Stdin)
+	inputData, err := io.ReadAll(stdin)
 	if err != nil {
 		return fmt.Errorf("failed to read helm output from stdin: %w", err)
 	}
 
 	// 1. Create Namespace manifest if requested
 	if p.NamespaceCreate && p.Namespace != "" {
-		fmt.Printf(`---
+		_, _ = fmt.Fprintf(
+			stdout,
+			`---
 # Source: helm-post-rendered.sh, create-namespace
 apiVersion: v1
 kind: Namespace
 metadata:
   name: %s
 spec: {}
-`, p.Namespace)
+`,
+			p.Namespace,
+		)
 	}
 
 	// 2. Process Helm documents from stdin and inject namespace if requested
@@ -60,10 +73,10 @@ spec: {}
 			var raw map[string]interface{}
 			if err := yaml.Unmarshal([]byte(trimmedDoc), &raw); err == nil && len(raw) > 0 {
 				kind, _ := raw["kind"].(string)
-				// Check for cluster-wide resources (starts with Cluster, or standard ones like Namespace, StorageClass)
+				// Check for cluster-wide resources (starts with Cluster, or standard ones
+				// like Namespace, StorageClass)
 				if kind != "" && !strings.HasPrefix(kind, "Cluster") && kind != "Namespace" &&
-					kind != "StorageClass" &&
-					kind != "PriorityClass" {
+					kind != "StorageClass" && kind != "PriorityClass" {
 					metadata, ok := raw["metadata"].(map[string]interface{})
 					if !ok {
 						metadata = make(map[string]interface{})
@@ -79,8 +92,8 @@ spec: {}
 			}
 		}
 
-		fmt.Println("---")
-		fmt.Println(outputDoc)
+		_, _ = fmt.Fprintln(stdout, "---")
+		_, _ = fmt.Fprintln(stdout, outputDoc)
 	}
 
 	// 3. Process extras
@@ -148,21 +161,22 @@ spec: {}
 		}
 
 		if strings.HasPrefix(firstLine, "--") {
-			// File starts with "---". We write the first line, then insert our source comment, then write the rest.
+			// File starts with "---". We write the first line, then insert our
+			// source comment, then write the rest.
 			idx := strings.Index(trimmedContent, "\n")
 			if idx != -1 {
-				fmt.Println(firstLine)
-				fmt.Println(comment)
-				fmt.Println(strings.TrimSpace(trimmedContent[idx+1:]))
+				_, _ = fmt.Fprintln(stdout, firstLine)
+				_, _ = fmt.Fprintln(stdout, comment)
+				_, _ = fmt.Fprintln(stdout, strings.TrimSpace(trimmedContent[idx+1:]))
 			} else {
-				fmt.Println(firstLine)
-				fmt.Println(comment)
+				_, _ = fmt.Fprintln(stdout, firstLine)
+				_, _ = fmt.Fprintln(stdout, comment)
 			}
 		} else {
 			// Standard file: print separator, source comment, then full content
-			fmt.Println("---")
-			fmt.Println(comment)
-			fmt.Println(trimmedContent)
+			_, _ = fmt.Fprintln(stdout, "---")
+			_, _ = fmt.Fprintln(stdout, comment)
+			_, _ = fmt.Fprintln(stdout, trimmedContent)
 		}
 	}
 

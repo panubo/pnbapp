@@ -2,9 +2,9 @@ export GOPATH := $(shell pwd)/.gopath
 export GOMODCACHE := $(shell pwd)/.gomodcache
 export GOCACHE := $(shell pwd)/.gocache
 export GOLANGCI_LINT_CACHE := $(shell pwd)/.golangci-lint-cache
-export GOTOOLCHAIN := go1.26.4+auto
+export GOTOOLCHAIN := go1.26.7+auto
 
-.PHONY: all build test lint snapshot clean schema install-dev-deps
+.PHONY: all build test test-e2e lint snapshot clean schema install-dev-deps
 
 all: lint test build schema
 
@@ -12,7 +12,12 @@ build:
 	go build -ldflags "-X main.version=dev-make -X main.commit=$$(git rev-parse --short HEAD 2>/dev/null || echo 'none') -X main.date=$$(date -u +%Y-%m-%dT%H:%M:%SZ) -X main.builtBy=make" -o pnbapp main.go
 
 test:
-	go test -v ./...
+	go test -race -count=1 ./...
+
+# End-to-end tests: build the real binary and exercise it with fake
+# helm/kubeconform shims (requires git).
+test-e2e:
+	go test -tags integration -count=1 -v ./cmd/
 
 lint:
 	golangci-lint fmt

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 )
 
@@ -33,10 +34,14 @@ type VersionCmd struct{}
 
 // Run executes the version subcommand.
 func (v *VersionCmd) Run(g *Globals) error {
-	fmt.Printf("pnbapp version: %s\n", Version)
-	fmt.Printf("commit: %s\n", Commit)
-	fmt.Printf("built: %s\n", Date)
-	fmt.Printf("built by: %s\n", BuiltBy)
-	fmt.Printf("go version: %s\n", runtime.Version())
+	stdout := g.Stdout
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	_, _ = fmt.Fprintf(stdout, "pnbapp version: %s\n", Version)
+	_, _ = fmt.Fprintf(stdout, "commit: %s\n", Commit)
+	_, _ = fmt.Fprintf(stdout, "built: %s\n", Date)
+	_, _ = fmt.Fprintf(stdout, "built by: %s\n", BuiltBy)
+	_, _ = fmt.Fprintf(stdout, "go version: %s\n", runtime.Version())
 	return nil
 }

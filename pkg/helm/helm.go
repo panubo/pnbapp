@@ -166,6 +166,45 @@ func GenerateDefaultName(appDir string, pathSegments []string) (string, error) {
 	return base, nil
 }
 
+// sopsValuesArg returns the argument to pass after "-f" for a values file that
+// is known to exist. If the file is SOPS-encrypted and SOPS decryption is
+// enabled, it is passed via the helm secrets plugin (secrets:// scheme). If
+// decryption is disabled, the file is fake-cleaned into a temp file (tracked in
+// tempFiles for cleanup); on any failure it falls back to the original path.
+func sopsValuesArg(path string, sopsEnabled bool, tempFiles *[]string) string {
+	if !sops.IsSopsFile(path) {
+		return path
+	}
+	if sopsEnabled {
+		return "secrets://" + path
+	}
+
+	cleanedData, err := sops.CleanFakeFile(path)
+	if err != nil {
+		// Fallback if cleaning fails
+		return path
+	}
+	tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml")
+	if err != nil {
+		return path
+	}
+	_ = tmpF.Close()
+	if os.WriteFile(tmpF.Name(), cleanedData, 0600) != nil {
+		_ = os.Remove(tmpF.Name())
+		return path
+	}
+	*tempFiles = append(*tempFiles, tmpF.Name())
+	return tmpF.Name()
+}
+
+// appendValuesFile appends the "-f" argument for an existing values file and
+// returns true if the file is SOPS-encrypted but decryption is disabled.
+func appendValuesFile(args *[]string, path string, sopsEnabled bool, tempFiles *[]string) bool {
+	sopsRequired := sops.IsSopsFile(path) && !sopsEnabled
+	*args = append(*args, "-f", sopsValuesArg(path, sopsEnabled, tempFiles))
+	return sopsRequired
+}
+
 // BuildTemplateArgs constructs the slice of command-line arguments to pass to `helm template`.
 func BuildTemplateArgs(
 	ctx context.Context,
@@ -238,29 +277,7 @@ func BuildTemplateArgs(
 	for _, item := range stdValues {
 		path := filepath.Join(appDir, item)
 		if _, err := os.Stat(path); err == nil {
-			if sops.IsSopsFile(path) {
-				if sopsEnabled {
-					args = append(args, "-f", "secrets://"+path)
-				} else {
-					sopsRequired = true
-					// --no-sops is passed! Perform fake sops cleaning!
-					cleanedData, err := sops.CleanFakeFile(path)
-					if err == nil {
-						if tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml"); err == nil {
-							_ = tmpF.Close()
-							if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
-								tempFiles = append(tempFiles, tmpF.Name())
-								args = append(args, "-f", tmpF.Name())
-								continue
-							}
-						}
-					}
-					// Fallback if cleaning fails
-					args = append(args, "-f", path)
-				}
-			} else {
-				args = append(args, "-f", path)
-			}
+			sopsRequired = appendValuesFile(&args, path, sopsEnabled, &tempFiles) || sopsRequired
 		}
 	}
 
@@ -268,29 +285,7 @@ func BuildTemplateArgs(
 	for _, item := range cfg.ExtraValues {
 		path := filepath.Join(appDir, item)
 		if _, err := os.Stat(path); err == nil {
-			if sops.IsSopsFile(path) {
-				if sopsEnabled {
-					args = append(args, "-f", "secrets://"+path)
-				} else {
-					sopsRequired = true
-					// --no-sops is passed! Perform fake sops cleaning!
-					cleanedData, err := sops.CleanFakeFile(path)
-					if err == nil {
-						if tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml"); err == nil {
-							_ = tmpF.Close()
-							if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
-								tempFiles = append(tempFiles, tmpF.Name())
-								args = append(args, "-f", tmpF.Name())
-								continue
-							}
-						}
-					}
-					// Fallback if cleaning fails
-					args = append(args, "-f", path)
-				}
-			} else {
-				args = append(args, "-f", path)
-			}
+			sopsRequired = appendValuesFile(&args, path, sopsEnabled, &tempFiles) || sopsRequired
 		} else {
 			return nil, nil, false, fmt.Errorf("extraValues file does not exist: %s", path)
 		}
@@ -390,52 +385,14 @@ func BuildLegacyTemplateArgs(
 	valuesPattern := filepath.Join(appDir, "values*.yaml")
 	valuesFiles, _ := filepath.Glob(valuesPattern)
 	for _, path := range valuesFiles {
-		if sops.IsSopsFile(path) {
-			if sopsEnabled {
-				args = append(args, "-f", "secrets://"+path)
-			} else {
-				sopsRequired = true
-				// --no-sops is passed! Perform fake sops cleaning!
-				cleanedData, err := sops.CleanFakeFile(path)
-				if err == nil {
-					if tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml"); err == nil {
-						_ = tmpF.Close()
-						if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
-							tempFiles = append(tempFiles, tmpF.Name())
-							args = append(args, "-f", tmpF.Name())
-							continue
-						}
-					}
-				}
-				args = append(args, "-f", path)
-			}
-		} else {
-			args = append(args, "-f", path)
-		}
+		sopsRequired = appendValuesFile(&args, path, sopsEnabled, &tempFiles) || sopsRequired
 	}
 
 	// Secrets files secrets*.yaml
 	secretsPattern := filepath.Join(appDir, "secrets*.yaml")
 	secretsFiles, _ := filepath.Glob(secretsPattern)
 	for _, path := range secretsFiles {
-		if sopsEnabled {
-			args = append(args, "-f", "secrets://"+path)
-		} else {
-			sopsRequired = true
-			// --no-sops is passed! Perform fake sops cleaning!
-			cleanedData, err := sops.CleanFakeFile(path)
-			if err == nil {
-				if tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml"); err == nil {
-					_ = tmpF.Close()
-					if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
-						tempFiles = append(tempFiles, tmpF.Name())
-						args = append(args, "-f", tmpF.Name())
-						continue
-					}
-				}
-			}
-			args = append(args, "-f", path)
-		}
+		sopsRequired = appendForcedSecretsFile(&args, path, sopsEnabled, &tempFiles) || sopsRequired
 	}
 
 	// Target revision / version
@@ -465,6 +422,40 @@ func BuildLegacyTemplateArgs(
 	}
 
 	return args, tempFiles, sopsRequired, nil
+}
+
+// appendForcedSecretsFile appends the "-f" argument for a legacy secrets*.yaml
+// file, which is always treated as SOPS-encrypted regardless of its content. It
+// returns true if SOPS decryption is disabled.
+func appendForcedSecretsFile(
+	args *[]string,
+	path string,
+	sopsEnabled bool,
+	tempFiles *[]string,
+) bool {
+	if sopsEnabled {
+		*args = append(*args, "-f", "secrets://"+path)
+		return false
+	}
+
+	// --no-sops is passed! Perform fake sops cleaning!
+	cleanedData, err := sops.CleanFakeFile(path)
+	if err != nil {
+		*args = append(*args, "-f", path)
+		return true
+	}
+	tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml")
+	if err == nil {
+		_ = tmpF.Close()
+		if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
+			*tempFiles = append(*tempFiles, tmpF.Name())
+			*args = append(*args, "-f", tmpF.Name())
+			return true
+		}
+		_ = os.Remove(tmpF.Name())
+	}
+	*args = append(*args, "-f", path)
+	return true
 }
 
 // BuildInstallArgs constructs the slice of command-line arguments to pass to `helm upgrade --install`.
@@ -537,29 +528,7 @@ func BuildInstallArgs(
 	for _, item := range stdValues {
 		path := filepath.Join(appDir, item)
 		if _, err := os.Stat(path); err == nil {
-			if sops.IsSopsFile(path) {
-				if sopsEnabled {
-					args = append(args, "-f", "secrets://"+path)
-				} else {
-					sopsRequired = true
-					// --no-sops is passed! Perform fake sops cleaning!
-					cleanedData, err := sops.CleanFakeFile(path)
-					if err == nil {
-						if tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml"); err == nil {
-							_ = tmpF.Close()
-							if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
-								tempFiles = append(tempFiles, tmpF.Name())
-								args = append(args, "-f", tmpF.Name())
-								continue
-							}
-						}
-					}
-					// Fallback if cleaning fails
-					args = append(args, "-f", path)
-				}
-			} else {
-				args = append(args, "-f", path)
-			}
+			sopsRequired = appendValuesFile(&args, path, sopsEnabled, &tempFiles) || sopsRequired
 		}
 	}
 
@@ -567,29 +536,7 @@ func BuildInstallArgs(
 	for _, item := range cfg.ExtraValues {
 		path := filepath.Join(appDir, item)
 		if _, err := os.Stat(path); err == nil {
-			if sops.IsSopsFile(path) {
-				if sopsEnabled {
-					args = append(args, "-f", "secrets://"+path)
-				} else {
-					sopsRequired = true
-					// --no-sops is passed! Perform fake sops cleaning!
-					cleanedData, err := sops.CleanFakeFile(path)
-					if err == nil {
-						if tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml"); err == nil {
-							_ = tmpF.Close()
-							if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
-								tempFiles = append(tempFiles, tmpF.Name())
-								args = append(args, "-f", tmpF.Name())
-								continue
-							}
-						}
-					}
-					// Fallback if cleaning fails
-					args = append(args, "-f", path)
-				}
-			} else {
-				args = append(args, "-f", path)
-			}
+			sopsRequired = appendValuesFile(&args, path, sopsEnabled, &tempFiles) || sopsRequired
 		} else {
 			return nil, nil, false, fmt.Errorf("extraValues file does not exist: %s", path)
 		}
@@ -711,27 +658,13 @@ func BuildLegacyInstallArgs(
 	}
 
 	// Secrets files secrets*.yaml
+	// Legacy semantics: every secrets*.yaml is assumed SOPS-encrypted, so it is
+	// always passed via the secrets:// scheme (or flagged required) regardless
+	// of its content.
 	secretsPattern := filepath.Join(appDir, "secrets*.yaml")
 	secretsFiles, _ := filepath.Glob(secretsPattern)
 	for _, path := range secretsFiles {
-		if sopsEnabled {
-			args = append(args, "-f", "secrets://"+path)
-		} else {
-			sopsRequired = true
-			// --no-sops is passed! Perform fake sops cleaning!
-			cleanedData, err := sops.CleanFakeFile(path)
-			if err == nil {
-				if tmpF, err := os.CreateTemp("", "pnbapp-sops-clean-*.yaml"); err == nil {
-					_ = tmpF.Close()
-					if os.WriteFile(tmpF.Name(), cleanedData, 0600) == nil {
-						tempFiles = append(tempFiles, tmpF.Name())
-						args = append(args, "-f", tmpF.Name())
-						continue
-					}
-				}
-			}
-			args = append(args, "-f", path)
-		}
+		sopsRequired = appendForcedSecretsFile(&args, path, sopsEnabled, &tempFiles) || sopsRequired
 	}
 
 	// Target revision / version

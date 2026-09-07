@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 
 	"github.com/invopop/jsonschema"
 	"github.com/panubo/pnbapp/pkg/app"
@@ -13,6 +14,10 @@ type SchemaCmd struct{}
 
 // Run executes the schema subcommand.
 func (s *SchemaCmd) Run(g *Globals) error {
+	stdout := g.Stdout
+	if stdout == nil {
+		stdout = os.Stdout
+	}
 	r := &jsonschema.Reflector{
 		DoNotReference:             true,
 		ExpandedStruct:             true,
@@ -37,6 +42,6 @@ func (s *SchemaCmd) Run(g *Globals) error {
 		return fmt.Errorf("failed to marshal JSON schema: %w", err)
 	}
 
-	fmt.Println(string(data))
+	_, _ = fmt.Fprintln(stdout, string(data))
 	return nil
 }

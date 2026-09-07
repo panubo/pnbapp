@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +27,10 @@ import (
 // any debug, trace, or verbose logging must be printed strictly to os.Stderr.
 // This is critical because users commonly pipe the stdout of these commands directly to other tools
 // (e.g., `pnbapp template apps/prod/mychart | kubectl apply -f -`), and any stdout contamination will break parsing.
+
+// ErrImageTagRequired is returned when an image tag path is configured but no
+// --image-tag value was supplied.
+var ErrImageTagRequired = errors.New("--image-tag is required")
 
 // TemplateCmd implements the template subcommand.
 type TemplateCmd struct {
@@ -153,7 +159,7 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		if val, ok := cfg.Extensions["x-image-tag-path"]; ok {
 			if imageTagPath, ok := val.(string); ok && imageTagPath != "" {
 				if c.ImageTag == "" {
-					return fmt.Errorf("--image-tag is required when x-image-tag-path is configured")
+					return fmt.Errorf("%w when x-image-tag-path is configured", ErrImageTagRequired)
 				}
 				args = append(args, "--set", fmt.Sprintf("%s=%s", imageTagPath, c.ImageTag))
 			}
@@ -246,7 +252,7 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		// Handle IMAGE_TAG_PATH check for legacy configuration
 		if legacyCfg.ImageTagPath != "" {
 			if c.ImageTag == "" {
-				return fmt.Errorf("--image-tag is required when IMAGE_TAG_PATH is configured")
+				return fmt.Errorf("%w when IMAGE_TAG_PATH is configured", ErrImageTagRequired)
 			}
 			args = append(args, "--set", fmt.Sprintf("%s=%s", legacyCfg.ImageTagPath, c.ImageTag))
 		}
@@ -374,12 +380,14 @@ func hasSopsInExtras(cPath string) bool {
 	extrasPath := filepath.Join(cPath, "extras")
 	if info, err := os.Stat(extrasPath); err == nil && info.IsDir() {
 		found := false
-		_ = filepath.Walk(extrasPath, func(path string, info os.FileInfo, err error) error {
-			if err == nil && !info.IsDir() &&
-				(strings.HasSuffix(path, ".yaml") || strings.HasSuffix(path, ".yml")) {
+		_ = filepath.WalkDir(extrasPath, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || found {
+				return nil
+			}
+			if strings.HasSuffix(path, ".yaml") || strings.HasSuffix(path, ".yml") {
 				if sops.IsSopsFile(path) {
 					found = true
-					return filepath.SkipDir
+					return filepath.SkipAll
 				}
 			}
 			return nil

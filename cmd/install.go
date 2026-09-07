@@ -252,7 +252,7 @@ func (c *InstallCmd) Run(g *Globals) error {
 	// Propagate Image Tag
 	if imageTagPath != "" {
 		if imageTag == "" {
-			return fmt.Errorf("image tag not specified while image tag path is configured")
+			return fmt.Errorf("%w while image tag path is configured", ErrImageTagRequired)
 		}
 		args = append(args, "--set", fmt.Sprintf("%s=%s", imageTagPath, imageTag))
 	}

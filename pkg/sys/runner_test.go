@@ -5,25 +5,29 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
-func TestRealCommandRunner_Verbose(t *testing.T) {
-	// Set Verbose to true
+// withVerbose redirects VerboseWriter for the duration of the test.
+func withVerbose(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	origVerbose, origWriter := Verbose, VerboseWriter
 	Verbose = true
-	var buf bytes.Buffer
-	VerboseWriter = &buf
-	defer func() {
-		Verbose = false
-		VerboseWriter = nil
-	}()
+	buf := &bytes.Buffer{}
+	VerboseWriter = buf
+	t.Cleanup(func() {
+		Verbose = origVerbose
+		VerboseWriter = origWriter
+	})
+	return buf
+}
+
+func TestRealCommandRunner_Verbose(t *testing.T) {
+	buf := withVerbose(t)
 
 	runner := &RealCommandRunner{}
-	ctx := context.Background()
-
-	// Run a very fast built-in/standard command
-	// On Darwin and Linux, "true" or "echo" is always available.
-	_, err := runner.Run(ctx, "true")
-	if err != nil {
+	// On Darwin and Linux, "true" is always available.
+	if _, err := runner.Run(context.Background(), "true"); err != nil {
 		t.Fatalf("failed to run true command: %v", err)
 	}
 
@@ -37,22 +41,11 @@ func TestRealCommandRunner_Verbose(t *testing.T) {
 }
 
 func TestRealCommandRunner_RunStream_Verbose(t *testing.T) {
-	// Set Verbose to true
-	Verbose = true
-	var buf bytes.Buffer
-	VerboseWriter = &buf
-	defer func() {
-		Verbose = false
-		VerboseWriter = nil
-	}()
+	buf := withVerbose(t)
 
 	runner := &RealCommandRunner{}
-	ctx := context.Background()
-
-	var outBuf bytes.Buffer
-	var errBuf bytes.Buffer
-	err := runner.RunStream(ctx, &outBuf, &errBuf, nil, "true")
-	if err != nil {
+	var outBuf, errBuf bytes.Buffer
+	if err := runner.RunStream(context.Background(), &outBuf, &errBuf, nil, "true"); err != nil {
 		t.Fatalf("failed to run stream true command: %v", err)
 	}
 
@@ -62,5 +55,52 @@ func TestRealCommandRunner_RunStream_Verbose(t *testing.T) {
 	}
 	if !strings.Contains(output, "] true\n") {
 		t.Errorf("expected verbose output to contain '] true', got %q", output)
+	}
+}
+
+func TestRealCommandRunner_Run_Failure(t *testing.T) {
+	runner := &RealCommandRunner{}
+	// "false" is a POSIX utility that exits non-zero and is available
+	// everywhere (unlike flag-parsing of "true", which BSD/macOS ignores).
+	_, err := runner.Run(context.Background(), "false")
+	if err == nil {
+		t.Fatal("expected error from failing command, got nil")
+	}
+}
+
+func TestRealCommandRunner_ContextCancel(t *testing.T) {
+	runner := &RealCommandRunner{}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	t.Cleanup(cancel)
+
+	start := time.Now()
+	_, err := runner.Run(ctx, "sleep", "10")
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("expected error from cancelled command, got nil")
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("process was not killed on context cancel (took %s)", elapsed)
+	}
+}
+
+func TestRealCommandRunner_RunStream_ContextCancel(t *testing.T) {
+	runner := &RealCommandRunner{}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	t.Cleanup(cancel)
+
+	var outBuf, errBuf bytes.Buffer
+	start := time.Now()
+	err := runner.RunStream(ctx, &outBuf, &errBuf, nil, "sleep", "10")
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("expected error from cancelled stream command, got nil")
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("process was not killed on context cancel (took %s)", elapsed)
 	}
 }

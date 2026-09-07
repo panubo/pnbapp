@@ -1,17 +1,16 @@
 package app
 
 import (
-	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/panubo/pnbapp/pkg/sys"
+	"github.com/panubo/pnbapp/internal/testutil"
 )
 
 func TestParseLegacyConfig(t *testing.T) {
+	t.Parallel()
 	shData := `
 # This is a comment
 export NAMESPACE="my-namespace"
@@ -62,63 +61,30 @@ func TestParseShellValue(t *testing.T) {
 		{`'https://example.com/#anchor' # single quotes variant`, `https://example.com/#anchor`},
 		{`"plain value"`, `plain value`},
 		{`'plain value'`, `plain value`},
-		{`plain_value`, `plain value`}, // Note: plain_value trimmed stays plain_value
+		{`plain_value`, `plain_value`},
 		{`""`, ``},
 		{`# purely a comment line`, ``},
 	}
 
 	for _, tt := range tests {
-		got := ParseShellValue(tt.input)
-		// Special override for "plain_value" due to trim spacing
-		if tt.input == "plain_value" {
-			tt.expected = "plain_value"
-		}
-		if got != tt.expected {
-			t.Errorf("ParseShellValue(%q) = %q; expected %q", tt.input, got, tt.expected)
-		}
+		t.Run(strings.ReplaceAll(tt.input, " ", "_"), func(t *testing.T) {
+			t.Parallel()
+			if got := ParseShellValue(tt.input); got != tt.expected {
+				t.Errorf("ParseShellValue(%q) = %q; expected %q", tt.input, got, tt.expected)
+			}
+		})
 	}
-}
-
-type MockCommandRunner struct {
-	RunFunc func(ctx context.Context, name string, args ...string) ([]byte, error)
-}
-
-func (m *MockCommandRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	if m.RunFunc != nil {
-		return m.RunFunc(ctx, name, args...)
-	}
-	return nil, nil
-}
-
-func (m *MockCommandRunner) RunStream(
-	ctx context.Context,
-	stdout, stderr io.Writer,
-	stdin io.Reader,
-	name string,
-	args ...string,
-) error {
-	return nil
 }
 
 func TestParseLegacyConfigFile_ChartsRoot(t *testing.T) {
-	originalRunner := sys.Runner
-	defer func() { sys.Runner = originalRunner }()
-
 	tempDir := t.TempDir()
 
-	sys.Runner = &MockCommandRunner{
-		RunFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-			if name == "git" && len(args) >= 4 && args[2] == "rev-parse" &&
-				args[3] == "--show-toplevel" {
-				return []byte(tempDir), nil
-			}
-			return nil, nil
-		},
-	}
+	testutil.NewRunner(t).
+		On("git", func(...string) ([]byte, error) { return []byte(tempDir), nil },
+			"rev-parse", "--show-toplevel")
 
 	appDir := filepath.Join(tempDir, "apps", "prod", "my-app")
-	err := os.MkdirAll(appDir, 0700)
-	if err != nil {
+	if err := os.MkdirAll(appDir, 0700); err != nil {
 		t.Fatalf("failed to create app dir: %v", err)
 	}
 
@@ -127,8 +93,7 @@ func TestParseLegacyConfigFile_ChartsRoot(t *testing.T) {
 CHART_NAME="${CHARTS_ROOT}/my-app-chart"
 NAMESPACE="$CHARTS_ROOT/ns"
 `)
-	err = os.WriteFile(shPath, shContent, 0600)
-	if err != nil {
+	if err := os.WriteFile(shPath, shContent, 0600); err != nil {
 		t.Fatalf("failed to write config.sh: %v", err)
 	}
 
