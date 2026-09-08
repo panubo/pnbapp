@@ -38,7 +38,8 @@ Performs a helm template on a pnbapp directory and outputs the templated Kuberne
 #### Command Flags:
 - **`--[no-]colour` / `--[no-]color`**: Enable or disable colorized output using Chroma. Override default terminal and pipe detection.
 - **`--debug`**: Enable debug output for the underlying helm template execution.
-- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML output with `kubeconform -strict -skip-missing-schemas` (default: enabled).
+- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML output with `kubeconform -strict -skip-missing-schemas` (default: enabled). When `--filter` is used, validation runs against the filtered output.
+- **`--filter`**: Render only a subset of generated manifests (see Manifest Filtering below). Filtering runs after the full helm template + post-renderer pipeline, so `extrasDir` manifests are filtered too; matching documents are emitted exactly as helm rendered them (key order, quoting, comments, and indentation are preserved).
 
 TODO: Add --recursive
 TODO: Add --output-dir
@@ -66,6 +67,33 @@ The `template` subcommand supports a highly composable filtering engine to rende
   - `label:<key>`: Checks for label key existence (e.g. `label:monitoring.coreos.com/scrape`).
   - `annotation:<key>=<value>`: Filters by annotation key/value pair (e.g. `annotation:env=prod`).
   - `annotation:<key>`: Checks for annotation key existence (e.g. `annotation:vault.hashicorp.com/agent-inject`).
+
+  If no manifests match, the output is empty.
+
+#### Examples:
+
+```bash
+# All Services rendered by the chart
+pnbapp template examples/argocd --filter kind=service
+# => 5 x Service
+
+# A single resource by kind AND name
+pnbapp template examples/argocd --filter kind=service,name=argocd-server
+# => the argocd-server Service only
+
+# All resources carrying a specific label (Deployment, Service, ServiceAccount, RBAC)
+pnbapp template examples/argocd --filter label:app.kubernetes.io/name=argocd-dex-server
+
+# All Helm hook resources (key-existence check on the helm.sh/hook annotation)
+pnbapp template examples/argocd --filter annotation:helm.sh/hook
+# => 4 resources: ServiceAccount, Role, RoleBinding, Job (pre-install hook set)
+```
+
+The filtered stream remains plain YAML on stdout, so it can be piped directly, e.g.:
+
+```bash
+pnbapp template examples/argocd --filter kind=service | kubectl apply -f -
+```
 
 ### `pnbapp diff git`
 

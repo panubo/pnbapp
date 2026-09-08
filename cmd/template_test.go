@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alecthomas/kong"
+
 	"github.com/panubo/pnbapp/internal/testutil"
 )
 
@@ -881,4 +883,230 @@ func hasFlagWithValue(args []string, flag, value string) bool {
 		}
 	}
 	return false
+}
+
+// multiDocStream is a helm-style multi-document stream used by the --filter
+// tests.
+const multiDocStream = `---
+# Source: mychart/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: httpbin
+  labels:
+    tier: backend
+spec:
+  ports:
+    - port: 80
+---
+# Source: mychart/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: httpbin
+  labels:
+    app: httpbin
+    tier: backend
+  annotations:
+    env: prod
+spec:
+  replicas: 1
+---
+# Source: mychart/templates/configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: other
+data:
+  foo: bar
+`
+
+func TestTemplateCmdRun_FilterKindCaseInsensitive(t *testing.T) {
+	r, dir := newTemplateEnv(t, "chart: mychart\nrepoURL: https://example.com/charts\n")
+	helmTemplateStream(r, multiDocStream)
+
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{Path: dir, Filter: []string{"kind=deployment"}}
+	if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s := stdoutBuf.String()
+	if !strings.Contains(s, "kind: Deployment") {
+		t.Errorf("expected Deployment in output, got:\n%s", s)
+	}
+	if strings.Contains(s, "kind: Service") || strings.Contains(s, "kind: ConfigMap") {
+		t.Errorf("expected only Deployment in output, got:\n%s", s)
+	}
+}
+
+func TestTemplateCmdRun_FilterLabelAndWithinGroup(t *testing.T) {
+	r, dir := newTemplateEnv(t, "chart: mychart\nrepoURL: https://example.com/charts\n")
+	helmTemplateStream(r, multiDocStream)
+
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{Path: dir, Filter: []string{"kind=service,label:tier=backend"}}
+	if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s := stdoutBuf.String()
+	if !strings.Contains(s, "kind: Service") {
+		t.Errorf("expected Service in output, got:\n%s", s)
+	}
+	if strings.Contains(s, "kind: Deployment") || strings.Contains(s, "kind: ConfigMap") {
+		t.Errorf("expected only Service in output, got:\n%s", s)
+	}
+}
+
+func TestTemplateCmdRun_FilterANDExcludes(t *testing.T) {
+	r, dir := newTemplateEnv(t, "chart: mychart\nrepoURL: https://example.com/charts\n")
+	helmTemplateStream(r, multiDocStream)
+
+	var stdoutBuf bytes.Buffer
+	// kind=service AND label:app=httpbin matches nothing.
+	cmd := &TemplateCmd{Path: dir, Filter: []string{"kind=service,label:app=httpbin"}}
+	if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.TrimSpace(stdoutBuf.String()) != "" {
+		t.Errorf("expected empty output, got:\n%s", stdoutBuf.String())
+	}
+}
+
+func TestTemplateCmdRun_FilterORAcrossFlags(t *testing.T) {
+	r, dir := newTemplateEnv(t, "chart: mychart\nrepoURL: https://example.com/charts\n")
+	helmTemplateStream(r, multiDocStream)
+
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{
+		Path:   dir,
+		Filter: []string{"kind=deployment,label:tier=backend", "annotation:env=prod"},
+	}
+	if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s := stdoutBuf.String()
+	// Only the Deployment matches (both groups actually select the same doc).
+	if !strings.Contains(s, "kind: Deployment") {
+		t.Errorf("expected Deployment in output, got:\n%s", s)
+	}
+	if strings.Contains(s, "kind: Service") || strings.Contains(s, "kind: ConfigMap") {
+		t.Errorf("expected only Deployment in output, got:\n%s", s)
+	}
+}
+
+func TestTemplateCmdRun_FilterORSecondGroupMatches(t *testing.T) {
+	r, dir := newTemplateEnv(t, "chart: mychart\nrepoURL: https://example.com/charts\n")
+	helmTemplateStream(r, multiDocStream)
+
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{Path: dir, Filter: []string{"kind=daemonset", "kind=configmap"}}
+	if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s := stdoutBuf.String()
+	if !strings.Contains(s, "kind: ConfigMap") {
+		t.Errorf("expected ConfigMap in output, got:\n%s", s)
+	}
+	if strings.Contains(s, "kind: Service") || strings.Contains(s, "kind: Deployment") {
+		t.Errorf("expected only ConfigMap in output, got:\n%s", s)
+	}
+}
+
+func TestTemplateCmdRun_FilterInvalidSyntax(t *testing.T) {
+	r, dir := newTemplateEnv(t, "chart: mychart\nrepoURL: https://example.com/charts\n")
+	helmTemplateStream(r, multiDocStream)
+
+	var stdoutBuf, stderrBuf bytes.Buffer
+	cmd := &TemplateCmd{Path: dir, Filter: []string{"bogus"}}
+	err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: &stderrBuf})
+	if err == nil {
+		t.Fatal("expected error for invalid filter syntax, got nil")
+	}
+	if !strings.Contains(err.Error(), "invalid filter constraint syntax") {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if _, ok := r.CallMatching("helm", "template"); ok {
+		t.Error("expected helm template to not be executed on invalid filter")
+	}
+	if stdoutBuf.String() != "" {
+		t.Errorf("expected no stdout, got: %q", stdoutBuf.String())
+	}
+}
+
+func TestTemplateCmdRun_FilterKubeconformReceivesFilteredBytes(t *testing.T) {
+	r, dir := newTemplateEnv(t, "chart: mychart\nrepoURL: https://example.com/charts\n")
+	helmTemplateStream(r, multiDocStream)
+
+	var kubeconformStdin bytes.Buffer
+	const validJSON = `{
+  "resources": [],
+  "summary": {"valid": 1, "invalid": 0, "errors": 0, "skipped": 0}
+}`
+	r.OnStream("kubeconform", func(
+		stdout, stderr io.Writer, stdin io.Reader, args ...string,
+	) error {
+		_, _ = io.Copy(&kubeconformStdin, stdin)
+		_, _ = stdout.Write([]byte(validJSON))
+		return nil
+	})
+
+	var stdoutBuf, stderrBuf bytes.Buffer
+	cmd := &TemplateCmd{Path: dir, Kubeconform: true, Filter: []string{"kind=service"}}
+	err := cmd.Run(&Globals{
+		KubeVersion: "1.34",
+		Stdout:      &stdoutBuf,
+		Stderr:      &stderrBuf,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// kubeconform must receive the filtered stream, not the full one.
+	kc := kubeconformStdin.String()
+	if !strings.Contains(kc, "kind: Service") {
+		t.Errorf("expected Service in kubeconform input, got:\n%s", kc)
+	}
+	if strings.Contains(kc, "kind: Deployment") || strings.Contains(kc, "kind: ConfigMap") {
+		t.Errorf("expected only Service in kubeconform input, got:\n%s", kc)
+	}
+	if _, ok := r.CallMatching("kubeconform"); !ok {
+		t.Fatal("expected kubeconform to be called")
+	}
+}
+
+// TestTemplateCmdFilterKongNoCommaSplit guards against kong's default
+// comma-splitting of []string flags: a comma inside one --filter value must
+// remain a single AND group, and each --flag must remain one OR group.
+func TestTemplateCmdFilterKongNoCommaSplit(t *testing.T) {
+	var cli CLI
+	parser, err := kong.New(&cli, kong.Name("pnbapp"), kong.UsageOnError())
+	if err != nil {
+		t.Fatalf("failed to create kong parser: %v", err)
+	}
+	_, err = parser.Parse([]string{
+		"template",
+		"examples/argocd",
+		"--filter", "kind=service,name=argo-server",
+		"--filter", "kind=ConfigMap,label:app=argocd",
+	})
+	if err != nil {
+		t.Fatalf("failed to parse: %v", err)
+	}
+	want := []string{
+		"kind=service,name=argo-server",
+		"kind=ConfigMap,label:app=argocd",
+	}
+	if len(cli.Template.Filter) != len(want) {
+		t.Fatalf(
+			"expected %d filter groups, got %d: %v",
+			len(want),
+			len(cli.Template.Filter),
+			cli.Template.Filter,
+		)
+	}
+	for i := range want {
+		if cli.Template.Filter[i] != want[i] {
+			t.Errorf("filter group %d: expected %q, got %q", i, want[i], cli.Template.Filter[i])
+		}
+	}
 }

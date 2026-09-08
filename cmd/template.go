@@ -16,6 +16,7 @@ import (
 	"github.com/alecthomas/chroma/v3/lexers"
 	"github.com/alecthomas/chroma/v3/styles"
 	"github.com/panubo/pnbapp/pkg/app"
+	"github.com/panubo/pnbapp/pkg/filter"
 	"github.com/panubo/pnbapp/pkg/helm"
 	"github.com/panubo/pnbapp/pkg/sops"
 	"github.com/panubo/pnbapp/pkg/sys"
@@ -34,13 +35,14 @@ var ErrImageTagRequired = errors.New("--image-tag is required")
 
 // TemplateCmd implements the template subcommand.
 type TemplateCmd struct {
-	Path         string `arg:"" optional:"" default:"."    help:"Path to the pnbapp directory containing config.yaml or config.sh."`
-	ImageTag     string `                                  help:"Docker image tag to inject."                                       name:"image-tag"`
-	Colour       *bool  `                                  help:"Enable or disable colorized output."                                                  negatable:""`
-	Color        *bool  `                                  help:"Enable or disable colorized output (alias)."                                          negatable:""`
-	Debug        bool   `                                  help:"Enable debug output for helm template."                            name:"debug"`
-	Kubeconform  bool   `                   default:"true" help:"Validate YAML output with kubeconform."                            name:"kubeconform" negatable:""`
-	SopsRequired bool   `                                                                                                                                           kong:"-"`
+	Path         string   `arg:"" optional:"" default:"."    help:"Path to the pnbapp directory containing config.yaml or config.sh."`
+	ImageTag     string   `                                  help:"Docker image tag to inject."                                                                                                                                                                                     name:"image-tag"`
+	Colour       *bool    `                                  help:"Enable or disable colorized output."                                                                                                                                                                                                negatable:""`
+	Color        *bool    `                                  help:"Enable or disable colorized output (alias)."                                                                                                                                                                                        negatable:""`
+	Debug        bool     `                                  help:"Enable debug output for helm template."                                                                                                                                                                          name:"debug"`
+	Kubeconform  bool     `                   default:"true" help:"Validate YAML output with kubeconform."                                                                                                                                                                          name:"kubeconform" negatable:""`
+	SopsRequired bool     `                                                                                                                                                                                                                                                                                         kong:"-"`
+	Filter       []string `                                  help:"Filter rendered manifests (repeatable: comma-separated constraints within one flag are AND, multiple flags are OR). Constraints: kind=<value>, name=<value>, label:<key>[=<value>], annotation:<key>[=<value>]." name:"filter"                            sep:"none"`
 }
 
 // AfterApply processes flags after they have been parsed.
@@ -74,6 +76,16 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	}
 	if !info.IsDir() {
 		return fmt.Errorf("path %s is not a directory", c.Path)
+	}
+
+	// Parse filter flags up front so invalid constraint syntax fails fast,
+	// before any helm invocation.
+	var filterGroups [][]filter.Constraint
+	if len(c.Filter) > 0 {
+		filterGroups, err = filter.ParseFilters(c.Filter)
+		if err != nil {
+			return err
+		}
 	}
 
 	// Check if config.yaml or config.sh exists
@@ -301,7 +313,7 @@ func (c *TemplateCmd) Run(g *Globals) error {
 
 	// Run helm template streaming stdout/stderr
 	colorEnabled := c.isColorEnabled(stdout)
-	bufferNeeded := colorEnabled || c.Kubeconform
+	bufferNeeded := colorEnabled || c.Kubeconform || len(filterGroups) > 0
 
 	templateOut := stdout
 	var buf bytes.Buffer
@@ -323,20 +335,31 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		return fmt.Errorf("helm template execution failed: %w", err)
 	}
 
+	// Apply manifest filtering (if any) before validation and output so that
+	// kubeconform validates, and stdout carries, exactly the filtered stream.
+	manifestBytes := buf.Bytes()
+	if len(filterGroups) > 0 {
+		filtered, fErr := filter.FilterYAML(manifestBytes, filterGroups)
+		if fErr != nil {
+			return fmt.Errorf("failed to filter manifests: %w", fErr)
+		}
+		manifestBytes = filtered
+	}
+
 	var kubeconformOutput string
 	var kubeconformErr error
 	if c.Kubeconform {
-		kubeconformOutput, kubeconformErr = runKubeconform(ctx, g.KubeVersion, buf.Bytes())
+		kubeconformOutput, kubeconformErr = runKubeconform(ctx, g.KubeVersion, manifestBytes)
 	}
 
 	if bufferNeeded {
 		if colorEnabled {
-			err = colorizeYAML(stdout, buf.String())
+			err = colorizeYAML(stdout, string(manifestBytes))
 			if err != nil {
 				return fmt.Errorf("failed to colorize output: %w", err)
 			}
 		} else {
-			_, err = io.WriteString(stdout, buf.String())
+			_, err = stdout.Write(manifestBytes)
 			if err != nil {
 				return err
 			}

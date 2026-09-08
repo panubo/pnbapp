@@ -1,0 +1,8 @@
+x-pnb-ref: apps/argocd
+chart: argo-cd
+repoURL: https://argoproj.github.io/argo-helm
+targetRevision: 9.5.11
+destNamespace: argocd
+releaseName: argocd
+additionalSyncOptions:
+  - ServerSideApply=true
