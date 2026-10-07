@@ -491,48 +491,91 @@ func TestTemplateCmdColorFlags(t *testing.T) {
 	})
 }
 
-func TestTemplateCmdIsColorEnabled_Env(t *testing.T) {
-	var buf bytes.Buffer
+// stubIsTerminal swaps the isTerminal package var for the given predicate and
+// restores it on test cleanup.
+func stubIsTerminal(t *testing.T, terminal func(w io.Writer) bool) {
+	t.Helper()
+	original := isTerminal
+	isTerminal = terminal
+	t.Cleanup(func() { isTerminal = original })
+}
+
+func TestTemplateCmdIsColorEnabled(t *testing.T) {
+	// Subtests are deliberately not parallel: they mutate the isTerminal
+	// package var and t.Setenv, both of which are process-wide.
 
 	t.Run("Non terminal without override disables color", func(t *testing.T) {
-		t.Parallel()
+		stubIsTerminal(t, func(w io.Writer) bool { return false })
 		cmd := &TemplateCmd{}
-		if cmd.isColorEnabled(&buf) {
+		if cmd.isColorEnabled(io.Discard) {
 			t.Error("expected color disabled when stdout is not a terminal")
+		}
+	})
+
+	t.Run("Explicit override wins over terminal check", func(t *testing.T) {
+		stubIsTerminal(t, func(w io.Writer) bool { return false })
+		cmd := &TemplateCmd{Colour: boolPtr(true)}
+		if !cmd.isColorEnabled(io.Discard) {
+			t.Error("expected explicit --colour override to win")
+		}
+	})
+
+	t.Run("Terminal default enables color", func(t *testing.T) {
+		t.Setenv("TERM", "xterm-256color")
+		stubIsTerminal(t, func(w io.Writer) bool { return true })
+		cmd := &TemplateCmd{}
+		if !cmd.isColorEnabled(io.Discard) {
+			t.Error("expected color enabled for a terminal with no env overrides")
 		}
 	})
 
 	t.Run("NO_COLOR set disables color", func(t *testing.T) {
 		t.Setenv("NO_COLOR", "1")
-		cmd := &TemplateCmd{Colour: boolPtr(true)}
-		// Explicit flag override still wins over the environment.
-		if !cmd.isColorEnabled(&buf) {
-			t.Error("expected explicit --colour override to win over NO_COLOR")
+		stubIsTerminal(t, func(w io.Writer) bool { return true })
+		cmd := &TemplateCmd{}
+		if cmd.isColorEnabled(io.Discard) {
+			t.Error("expected color disabled when NO_COLOR is set")
 		}
 	})
 
 	t.Run("TERM=dumb disables color", func(t *testing.T) {
 		t.Setenv("TERM", "dumb")
+		stubIsTerminal(t, func(w io.Writer) bool { return true })
 		cmd := &TemplateCmd{}
-		// Non-terminal writer already disables; assert the env path doesn't panic.
-		if cmd.isColorEnabled(&buf) {
-			t.Error("expected color disabled with TERM=dumb")
+		if cmd.isColorEnabled(io.Discard) {
+			t.Error("expected color disabled when TERM=dumb")
 		}
 	})
 }
 
 func TestColorizeYAML(t *testing.T) {
-	t.Parallel()
-	var buf bytes.Buffer
-	if err := colorizeYAML(&buf, "apiVersion: v1\nkind: Pod"); err != nil {
-		t.Fatalf("unexpected error from colorizeYAML: %v", err)
+	code := "apiVersion: v1\nkind: Pod"
+
+	run := func(name string, env map[string]string, wantContains ...string) {
+		t.Run(name, func(t *testing.T) {
+			for k, v := range env {
+				t.Setenv(k, v)
+			}
+			var buf bytes.Buffer
+			if err := colorizeYAML(&buf, code); err != nil {
+				t.Fatalf("unexpected error from colorizeYAML: %v", err)
+			}
+			// Chroma colorizes with ANSI escape codes if using terminal formatters.
+			for _, want := range wantContains {
+				if !strings.Contains(buf.String(), want) {
+					t.Errorf("expected output to contain %q, got %q", want, buf.String())
+				}
+			}
+		})
 	}
 
-	output := buf.String()
-	// Chroma colorizes with ANSI escape codes if using terminal formatters.
-	if !strings.Contains(output, "\x1b[") {
-		t.Errorf("expected ANSI escape sequences in colorized output, got %q", output)
-	}
+	// Default: no COLORTERM/TERM → "terminal" formatter.
+	run("default terminal formatter", nil, "\x1b[")
+	// COLORTERM=truecolor / 24bit → "terminal16m" formatter.
+	run("COLORTERM=truecolor", map[string]string{"COLORTERM": "truecolor"}, "\x1b[")
+	run("COLORTERM=24bit", map[string]string{"COLORTERM": "24bit"}, "\x1b[")
+	// TERM containing 256color → "terminal256" formatter.
+	run("TERM=tmux-256color", map[string]string{"TERM": "tmux-256color"}, "\x1b[")
 }
 
 func boolPtr(b bool) *bool {

@@ -531,7 +531,9 @@ func runKubeconform(ctx context.Context, kubeVersion string, yamlBytes []byte) (
 	return outputBuilder.String(), err
 }
 
-func isTerminal(w io.Writer) bool {
+// isTerminal is a package-level variable (rather than a plain function) so
+// tests can stub out the TTY check without a real PTY.
+var isTerminal = func(w io.Writer) bool {
 	if f, ok := w.(*os.File); ok {
 		return term.IsTerminal(int(f.Fd()))
 	}
