@@ -113,3 +113,13 @@ func splitLines(out []byte) []string {
 	}
 	return lines
 }
+
+// TagToolingAvailable reports whether at least one tag-listing tool
+// (crane or skopeo) is on PATH.
+func TagToolingAvailable() bool {
+	if _, err := lookPath("crane"); err == nil {
+		return true
+	}
+	_, err := lookPath("skopeo")
+	return err == nil
+}
