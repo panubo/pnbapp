@@ -73,7 +73,8 @@ pnbapp bundle info   [--config PATH] [path]
 
 1. **Gather** into a scratch dir with a `manifests/` subdir (temp dir, removed on exit):
    - First-level `*.yaml`/`*.yml` files copied verbatim into `manifests/`.
-   - Every first-level **subdirectory** is a pnbapp: rendered **in-process** by
+   - Every first-level **subdirectory that contains a `config.yaml` or `config.sh`** is a pnbapp:
+     rendered **in-process** by (other subdirs, e.g. a local `charts/`, are skipped)
      instantiating `TemplateCmd{Path: subDir, ImageTag: ..., Kubeconform: ...}` and calling
      `Run(&Globals{Sops, KubeVersion, Stdout: &buf, Stderr: &errBuf})` — the same pattern the
      `diff` subsystem uses (NOT self-invocation via the binary). Output captured to

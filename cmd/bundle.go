@@ -134,11 +134,15 @@ func newAppRenderer(
 			ImageTag:    imageTag,
 			Kubeconform: kubeconform,
 		}
+		// NOTE: DryRun is deliberately NOT propagated to the renderer. A
+		// bundle dryrun renders (and encrypts) the full bundle and writes a
+		// local tarball; only the oras push is skipped. This matches the
+		// bash reference, where DRYRUN is only consulted in push().
 		globals := &Globals{
 			Sops:        g.Sops,
 			KubeVersion: g.KubeVersion,
 			Verbose:     g.Verbose,
-			DryRun:      g.DryRun,
+			DryRun:      false,
 			Stdout:      &outBuf,
 			Stderr:      os.Stderr,
 		}

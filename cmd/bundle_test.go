@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"io"
 	"os"
 	"path/filepath"
@@ -171,6 +173,106 @@ func TestBundlePushCmdRun_Dryrun(t *testing.T) {
 	if !found {
 		t.Error("expected a manifests-*.tar.gz tarball to be written")
 	}
+}
+
+func TestBundlePushCmdRun_DryrunTemplatesApps(t *testing.T) {
+	// A dryrun must run the full template pipeline for app subdirectories
+	// (like the bash reference, where DRYRUN only skips the oras push): the
+	// tarball must contain the rendered, non-empty app manifest.
+	root := t.TempDir()
+	src := root
+	appDir := filepath.Join(src, "myapp")
+	if err := os.MkdirAll(appDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Local chart referenced by the app config (chartsDir/mychart must exist).
+	if err := os.MkdirAll(filepath.Join(root, "charts", "mychart"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G306 -- test fixture
+	_ = os.WriteFile(filepath.Join(appDir, "config.yaml"),
+		[]byte("chart: mychart\ndestNamespace: dry-ns\n"), 0o600)
+	writeBundleConfig(t, src, "repo: registry.example.com/acme/bundle\n")
+
+	r := testutil.NewRunner(t).HelmGitDefaults(root, "myapp/")
+	r.OnStream("helm", func(stdout, stderr io.Writer, stdin io.Reader, args ...string) error {
+		_, _ = stdout.Write([]byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: dry-cm\n"))
+		return nil
+	}, "template")
+	r.OnStream(
+		"kubeconform",
+		func(stdout, stderr io.Writer, stdin io.Reader, args ...string) error {
+			_, _ = stdout.Write(
+				[]byte(`{"resources":[],"summary":{"valid":0,"invalid":0,"errors":0,"skipped":0}}`),
+			)
+			return nil
+		},
+	)
+	mockCraneTag(t, r, "0")
+
+	// chdir so the tarball lands in a temp dir.
+	oldWd, _ := os.Getwd()
+	_ = os.Chdir(t.TempDir())
+	t.Cleanup(func() { _ = os.Chdir(oldWd) })
+
+	cmd := &BundlePushCmd{Path: src, ConfigPath: filepath.Join(src, bundleConfigFileName)}
+	if err := cmd.Run(&Globals{DryRun: true, Stdout: io.Discard, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// The template pipeline must have run for the app.
+	if _, ok := r.CallMatching("helm", "template"); !ok {
+		t.Fatal("expected helm template to be executed during dryrun")
+	}
+
+	// The tarball must contain the rendered (non-empty) app manifest.
+	entries, _ := os.ReadDir(".")
+	var tarball string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "manifests-") && strings.HasSuffix(e.Name(), ".tar.gz") {
+			tarball = e.Name()
+		}
+	}
+	if tarball == "" {
+		t.Fatal("expected a manifests-*.tar.gz tarball")
+	}
+	rendered := tarballEntry(t, tarball, "manifests/myapp.yaml")
+	if !strings.Contains(rendered, "name: dry-cm") {
+		t.Errorf("expected rendered manifest in tarball, got: %q", rendered)
+	}
+}
+
+// tarballEntry extracts a single named entry from a gzipped tarball.
+func tarballEntry(t *testing.T, tarball, name string) string {
+	t.Helper()
+	// #nosec G304 -- tarball path is test-controlled
+	f, err := os.Open(tarball)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gz.Close() }()
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err != nil {
+			break
+		}
+		if hdr.Name == name {
+			var buf bytes.Buffer
+			// #nosec G110 -- reading a test-generated tarball, not untrusted input
+			if _, err := io.Copy(&buf, tr); err != nil {
+				t.Fatal(err)
+			}
+			return buf.String()
+		}
+	}
+	t.Fatalf("entry %q not found in tarball", name)
+	return ""
 }
 
 func TestBundlePushCmdRun_MissingConfig(t *testing.T) {

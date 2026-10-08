@@ -26,6 +26,11 @@ func setupSource(t *testing.T) string {
 		t.Fatal(err)
 	}
 	_ = writeFile(src+"/app2/config.yaml", "chart: app2\n")
+	// A first-level dir that is NOT a pnbapp (e.g. local charts/) must be skipped.
+	if err := os.Mkdir(src+"/charts", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	_ = writeFile(src+"/charts/Chart.yaml", "apiVersion: v2\nname: mychart\n")
 	return src
 }
 
@@ -78,10 +83,14 @@ func TestGather(t *testing.T) {
 	}
 
 	// Ignored entries
-	for _, f := range []string{"readme.txt", ".hidden.yaml", ".hiddendir"} {
+	for _, f := range []string{"readme.txt", ".hidden.yaml", ".hiddendir", "charts.yaml"} {
 		if _, err := os.Stat(filepath.Join(manifestsDir, f)); !os.IsNotExist(err) {
 			t.Errorf("%s should not be in the bundle", f)
 		}
+	}
+	// The non-pnbapp charts/ dir must not be rendered into charts.yaml.
+	if rendered["charts"] {
+		t.Error("renderer must not be called for non-pnbapp dirs")
 	}
 
 	// Returned paths: sorted, all under the manifests dir

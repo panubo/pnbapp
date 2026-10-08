@@ -35,6 +35,17 @@ func ManifestsDir(scratch string) string {
 	return filepath.Join(scratch, "manifests")
 }
 
+// isPnbappDir reports whether dir contains a pnbapp config
+// (config.yaml or config.sh).
+func isPnbappDir(dir string) bool {
+	for _, name := range []string{"config.yaml", "config.sh"} {
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
 // isManifestFile reports whether the name is a first-level raw manifest file.
 func isManifestFile(name string) bool {
 	return strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")
@@ -81,7 +92,7 @@ func Gather(sourceDir string, render Renderer, logf Logf) (
 			continue
 		}
 		switch {
-		case entry.IsDir():
+		case entry.IsDir() && isPnbappDir(filepath.Join(sourceDir, name)):
 			dest := filepath.Join(manifestsDir, name+".yaml")
 			out, err := render(filepath.Join(sourceDir, name))
 			if err != nil {
@@ -93,6 +104,10 @@ func Gather(sourceDir string, render Renderer, logf Logf) (
 			}
 			manifestPaths = append(manifestPaths, dest)
 			log(">> Gather: Helm chart %s", name)
+		case entry.IsDir():
+			// A first-level dir without a pnbapp config (e.g. a local charts/
+			// directory) is not a pnbapp and is skipped.
+			log(">> Gather: Skipping non-pnbapp dir %s (no config.yaml or config.sh)", name)
 		case isManifestFile(name):
 			dest := filepath.Join(manifestsDir, name)
 			if err := copyFile(filepath.Join(sourceDir, name), dest); err != nil {

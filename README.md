@@ -193,7 +193,7 @@ The bundle subcommands additionally require **`oras`** and either **`crane`** or
 
 Bundles the pnbapps and raw manifests under `<path>` into an OCI artifact and pushes it to the repo from `.pnbapp-bundle.yaml`.
 
-`<path>` must contain the `.pnbapp-bundle.yaml` config. Every first-level **subdirectory** is treated as a pnbapp and rendered through the full `template` pipeline (SOPS values, extrasDir, post-renderer namespace injection, kubeconform validation); every first-level `*.yaml`/`*.yml` file is copied verbatim. Hidden entries (including the config file itself) are ignored.
+`<path>` must contain the `.pnbapp-bundle.yaml` config. Every first-level **subdirectory that contains a `config.yaml` or `config.sh`** is treated as a pnbapp and rendered through the full `template` pipeline (SOPS values, extrasDir, post-renderer namespace injection, kubeconform validation); other subdirectories (e.g. a local `charts/` dir) are skipped with a note on stderr. Every first-level `*.yaml`/`*.yml` file is copied verbatim. Hidden entries (including the config file itself) are ignored.
 
 When `encryption.sops` is configured, any `kind: Secret` document in the gathered manifests is encrypted with SOPS (only the `data`/`stringData` fields). `kind: List` objects are rejected.
 
@@ -203,7 +203,7 @@ When `encryption.sops` is configured, any `kind: Secret` document in the gathere
 - **`--[no-]kubeconform`**: Validate rendered YAML with `kubeconform` (default: enabled).
 - **`--allow-unencrypted-secrets`**: Allow pushing a bundle that contains `kind: Secret` manifests while `encryption` is **not** configured. By default this is a hard error to avoid shipping plaintext secrets.
 
-The global **`--dryrun`** flag is supported: instead of pushing, it renders, encrypts, and writes a local `manifests-<tag>.tar.gz` (or untagged `manifests.tar.gz` if the repo is unreachable).
+The global **`--dryrun`** flag is supported: instead of pushing, it runs the full render + encrypt pipeline and writes a local `manifests-<tag>.tar.gz` (or untagged `manifests.tar.gz` if the repo is unreachable). Only the push itself is skipped, matching the bash reference.
 
 ### `pnbapp bundle pull`
 
