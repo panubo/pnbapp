@@ -219,7 +219,7 @@ func TestPostRenderer_Extras(t *testing.T) {
 	})
 
 	t.Run("sops extra with sops-extras is decrypted", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("sops", func(args ...string) ([]byte, error) {
 				if !containsToken(args, "-d") {
 					return nil, errors.New("expected sops -d")
@@ -246,7 +246,7 @@ func TestPostRenderer_Extras(t *testing.T) {
 	})
 
 	t.Run("sops decryption failure returns error", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("sops", func(...string) ([]byte, error) {
 				return nil, errors.New("sops exploded")
 			})
