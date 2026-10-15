@@ -126,7 +126,11 @@ func TestPush(t *testing.T) {
 		r := testutil.NewRunner(t)
 		r.On("oras", func(args ...string) ([]byte, error) {
 			joined := strings.Join(args, " ")
-			for _, want := range []string{"push", "--image-spec", "v1.0", "repo:7", "/scratch"} {
+			for _, want := range []string{
+				"push", "--image-spec", "v1.0",
+				"--artifact-type=application/vnd.panubo.pnbapp.bundle",
+				"repo:7", "/scratch",
+			} {
 				if !strings.Contains(joined, want) {
 					t.Errorf("oras push args %q missing %q", joined, want)
 				}

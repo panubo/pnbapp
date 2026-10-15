@@ -68,6 +68,9 @@ func LatestTag(ctx context.Context, repo string) (int, error) {
 	return latest, nil
 }
 
+// ArtifactType is the OCI artifact type recorded for pnbapp bundles.
+const ArtifactType = "application/vnd.panubo.pnbapp.bundle"
+
 // Push pushes the scratch directory (containing the manifests/) to the
 // repository under the given tag using oras.
 func Push(ctx context.Context, repo string, tag int, scratchDir string) error {
@@ -79,6 +82,7 @@ func Push(ctx context.Context, repo string, tag int, scratchDir string) error {
 		"push",
 		"--image-spec",
 		"v1.0",
+		"--artifact-type="+ArtifactType,
 		ref,
 		scratchDir,
 	); err != nil {

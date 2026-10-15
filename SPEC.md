@@ -99,7 +99,7 @@ pnbapp bundle info   [--config PATH] [path]
      tags, natural-sorted, max (0 if none). Fallback: `skopeo list-tags --json docker://<repo>`
      whose `"Tags"` array is parsed natively in Go with `encoding/json` — **no `jq`**.
      Neither present → error instructing to install `crane` or `skopeo`.
-   - New tag = latest + 1. `oras push --image-spec v1.0 <repo>:<tag> .` from the scratch dir.
+   - New tag = latest + 1. `oras push --image-spec v1.0 --artifact-type=application/vnd.panubo.pnbapp.bundle <repo>:<tag> .` from the scratch dir.
 
 #### Pull pipeline
 

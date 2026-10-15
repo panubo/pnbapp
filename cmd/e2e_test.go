@@ -197,11 +197,12 @@ cmd="$1"
 shift
 case "$cmd" in
 push)
-  # oras push --image-spec v1.0 <ref> <srcdir>
+  # oras push --image-spec v1.0 --artifact-type=<type> <ref> <srcdir>
   ref=""; src=""
   while [ $# -gt 0 ]; do
     case "$1" in
     --image-spec) shift 2 ;;
+    --artifact-type=*) shift ;;
     *) if [ -z "$ref" ]; then ref="$1"; else src="$1"; fi; shift ;;
     esac
   done
