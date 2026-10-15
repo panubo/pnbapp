@@ -22,10 +22,10 @@ func withVerbose(t *testing.T) *bytes.Buffer {
 	return buf
 }
 
-func TestRealCommandRunner_Verbose(t *testing.T) {
+func TestExecRunner_Verbose(t *testing.T) {
 	buf := withVerbose(t)
 
-	runner := &RealCommandRunner{}
+	runner := &ExecRunner{}
 	// On Darwin and Linux, "true" is always available.
 	if _, err := runner.Run(context.Background(), "true"); err != nil {
 		t.Fatalf("failed to run true command: %v", err)
@@ -40,10 +40,10 @@ func TestRealCommandRunner_Verbose(t *testing.T) {
 	}
 }
 
-func TestRealCommandRunner_RunStream_Verbose(t *testing.T) {
+func TestExecRunner_RunStream_Verbose(t *testing.T) {
 	buf := withVerbose(t)
 
-	runner := &RealCommandRunner{}
+	runner := &ExecRunner{}
 	var outBuf, errBuf bytes.Buffer
 	if err := runner.RunStream(context.Background(), &outBuf, &errBuf, nil, "true"); err != nil {
 		t.Fatalf("failed to run stream true command: %v", err)
@@ -58,8 +58,8 @@ func TestRealCommandRunner_RunStream_Verbose(t *testing.T) {
 	}
 }
 
-func TestRealCommandRunner_Run_Failure(t *testing.T) {
-	runner := &RealCommandRunner{}
+func TestExecRunner_Run_Failure(t *testing.T) {
+	runner := &ExecRunner{}
 	// "false" is a POSIX utility that exits non-zero and is available
 	// everywhere (unlike flag-parsing of "true", which BSD/macOS ignores).
 	_, err := runner.Run(context.Background(), "false")
@@ -68,8 +68,8 @@ func TestRealCommandRunner_Run_Failure(t *testing.T) {
 	}
 }
 
-func TestRealCommandRunner_ContextCancel(t *testing.T) {
-	runner := &RealCommandRunner{}
+func TestExecRunner_ContextCancel(t *testing.T) {
+	runner := &ExecRunner{}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	t.Cleanup(cancel)
@@ -86,8 +86,8 @@ func TestRealCommandRunner_ContextCancel(t *testing.T) {
 	}
 }
 
-func TestRealCommandRunner_RunStream_ContextCancel(t *testing.T) {
-	runner := &RealCommandRunner{}
+func TestExecRunner_RunStream_ContextCancel(t *testing.T) {
+	runner := &ExecRunner{}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	t.Cleanup(cancel)

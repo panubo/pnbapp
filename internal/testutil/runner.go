@@ -41,13 +41,13 @@ type spec struct {
 	handler any
 }
 
-// Runner is a concurrency-safe fake sys.CommandRunner.
+// StubRunner is a concurrency-safe fake sys.CommandRunner.
 //
 // Handlers are content-based: a handler matches when the command name equals
 // the registered name and the args contain every registered token. The first
 // matching registration wins. Any command that matches no handler fails the
 // test, so mocks never silently answer unknown calls.
-type Runner struct {
+type StubRunner struct {
 	t testing.TB
 
 	mu    sync.Mutex
@@ -57,11 +57,11 @@ type Runner struct {
 	Calls []Call
 }
 
-// NewRunner installs a fake Runner as the active sys.Runner for the duration
+// NewStubRunner installs a fake StubRunner as the active sys.Runner for the duration
 // of the test, restoring the previous runner via t.Cleanup.
-func NewRunner(t testing.TB) *Runner {
+func NewStubRunner(t testing.TB) *StubRunner {
 	t.Helper()
-	r := &Runner{t: t}
+	r := &StubRunner{t: t}
 	orig := sys.Runner
 	sys.Runner = r
 	t.Cleanup(func() { sys.Runner = orig })
@@ -69,7 +69,7 @@ func NewRunner(t testing.TB) *Runner {
 }
 
 // On registers a Run handler.
-func (r *Runner) On(name string, h RunHandler, tokens ...string) *Runner {
+func (r *StubRunner) On(name string, h RunHandler, tokens ...string) *StubRunner {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.specs = append(r.specs, spec{kind: specRun, name: name, tokens: tokens, handler: h})
@@ -77,7 +77,7 @@ func (r *Runner) On(name string, h RunHandler, tokens ...string) *Runner {
 }
 
 // OnStream registers a RunStream handler.
-func (r *Runner) OnStream(name string, h StreamHandler, tokens ...string) *Runner {
+func (r *StubRunner) OnStream(name string, h StreamHandler, tokens ...string) *StubRunner {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.specs = append(r.specs, spec{kind: specStream, name: name, tokens: tokens, handler: h})
@@ -86,7 +86,7 @@ func (r *Runner) OnStream(name string, h StreamHandler, tokens ...string) *Runne
 
 // HelmGitDefaults registers the standard handlers for the helm/git pre-flight
 // checks used by the template, install, and diff commands.
-func (r *Runner) HelmGitDefaults(toplevel, prefix string) *Runner {
+func (r *StubRunner) HelmGitDefaults(toplevel, prefix string) *StubRunner {
 	return r.
 		On("helm", func(...string) ([]byte, error) {
 			return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
@@ -118,7 +118,7 @@ func allTokens(args []string, tokens []string) bool {
 	return true
 }
 
-func (r *Runner) lookup(kind specKind, name string, args []string) spec {
+func (r *StubRunner) lookup(kind specKind, name string, args []string) spec {
 	for _, s := range r.specs {
 		if s.kind == kind && s.name == name && allTokens(args, s.tokens) {
 			return s
@@ -127,14 +127,14 @@ func (r *Runner) lookup(kind specKind, name string, args []string) spec {
 	return spec{}
 }
 
-func (r *Runner) record(name string, args []string) {
+func (r *StubRunner) record(name string, args []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.Calls = append(r.Calls, Call{Name: name, Args: append([]string(nil), args...)})
 }
 
 // Run implements sys.CommandRunner.
-func (r *Runner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+func (r *StubRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	r.record(name, args)
 	r.mu.Lock()
 	s := r.lookup(specRun, name, args)
@@ -147,7 +147,7 @@ func (r *Runner) Run(ctx context.Context, name string, args ...string) ([]byte, 
 }
 
 // RunStream implements sys.CommandRunner.
-func (r *Runner) RunStream(
+func (r *StubRunner) RunStream(
 	ctx context.Context,
 	stdout, stderr io.Writer,
 	stdin io.Reader,
@@ -167,7 +167,7 @@ func (r *Runner) RunStream(
 
 // CallMatching returns the first recorded call whose name matches and whose
 // args contain every given token.
-func (r *Runner) CallMatching(name string, tokens ...string) (Call, bool) {
+func (r *StubRunner) CallMatching(name string, tokens ...string) (Call, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, c := range r.Calls {

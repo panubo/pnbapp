@@ -22,7 +22,7 @@ const (
 // newDiffGitEnv sets up a temp app dir plus the git/helm handlers for
 // "diff git". The worktree (base) rendering is given the baseRelDir prefix so
 // the two template invocations can be distinguished.
-func newDiffGitEnv(t *testing.T, configContent string) (*testutil.Runner, string) {
+func newDiffGitEnv(t *testing.T, configContent string) (*testutil.StubRunner, string) {
 	t.Helper()
 	if configContent == "" {
 		configContent = diffGitConfig
@@ -39,7 +39,7 @@ func newDiffGitEnv(t *testing.T, configContent string) (*testutil.Runner, string
 		t.Fatal(err)
 	}
 
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	// Register the --show-prefix handler BEFORE HelmGitDefaults: the first
 	// matching registration wins, and this one must shadow the default.
 	r.On("git", func(args ...string) ([]byte, error) {
@@ -88,9 +88,9 @@ func newDiffGitEnv(t *testing.T, configContent string) (*testutil.Runner, string
 // different manifest for the base (worktree) and local renderings, based on
 // the --namespace argument.
 func helmStreamByNamespace(
-	r *testutil.Runner,
+	r *testutil.StubRunner,
 	baseManifest, localManifest string,
-) *testutil.Runner {
+) *testutil.StubRunner {
 	return r.OnStream("helm", func(
 		stdout, stderr io.Writer, stdin io.Reader, args ...string,
 	) error {
@@ -137,7 +137,7 @@ func TestDiffGitCmdRun_InvalidRef(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	testutil.NewRunner(t).
+	testutil.NewStubRunner(t).
 		HelmGitDefaults(dir, "apps/prod/test-app/").
 		On("git", func(...string) ([]byte, error) {
 			return nil, errors.New("invalid ref")
@@ -178,7 +178,7 @@ func TestDiffDirCmdRun_Success(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := testutil.NewRunner(t).HelmGitDefaults(tempDir, "dir1/")
+	r := testutil.NewStubRunner(t).HelmGitDefaults(tempDir, "dir1/")
 	helmTemplateStream(r, podManifest)
 
 	var stdoutBuf bytes.Buffer
