@@ -72,19 +72,22 @@ func LatestTag(ctx context.Context, repo string) (int, error) {
 const ArtifactType = "application/vnd.panubo.pnbapp.bundle"
 
 // Push pushes the scratch directory (containing the manifests/) to the
-// repository under the given tag using oras.
+// repository under the given tag using oras. oras runs with scratchDir as its
+// working directory and pushes "." so the pushed content paths stay relative
+// (oras rejects absolute paths by default).
 func Push(ctx context.Context, repo string, tag int, scratchDir string) error {
 	ref := fmt.Sprintf("%s:%d", repo, tag)
 	// #nosec G204 -- repo and path are controlled by validated config and a fresh temp dir
-	if _, err := sys.Runner.Run(
+	if _, err := sys.Runner.RunIn(
 		ctx,
+		scratchDir,
 		"oras",
 		"push",
 		"--image-spec",
 		"v1.0",
 		"--artifact-type="+ArtifactType,
 		ref,
-		scratchDir,
+		".",
 	); err != nil {
 		return fmt.Errorf("oras push %s failed: %w", ref, err)
 	}

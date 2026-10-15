@@ -129,7 +129,7 @@ func TestPush(t *testing.T) {
 			for _, want := range []string{
 				"push", "--image-spec", "v1.0",
 				"--artifact-type=application/vnd.panubo.pnbapp.bundle",
-				"repo:7", "/scratch",
+				"repo:7", ".",
 			} {
 				if !strings.Contains(joined, want) {
 					t.Errorf("oras push args %q missing %q", joined, want)
@@ -139,6 +139,15 @@ func TestPush(t *testing.T) {
 		})
 		if err := Push(context.Background(), "repo", 7, "/scratch"); err != nil {
 			t.Fatalf("unexpected error: %v", err)
+		}
+		// oras must run from the scratch dir and push "." (relative), so the
+		// pushed content paths do not trip oras' absolute-path validation.
+		call, ok := r.CallMatching("oras", "push")
+		if !ok {
+			t.Fatal("expected an oras push call")
+		}
+		if call.Dir != "/scratch" {
+			t.Errorf("oras push working dir = %q, want /scratch", call.Dir)
 		}
 	})
 

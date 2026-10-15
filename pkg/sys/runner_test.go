@@ -87,6 +87,28 @@ func TestRealCommandRunner_Run_NoErrorOnSuccessWithStderr(t *testing.T) {
 	}
 }
 
+func TestRealCommandRunner_RunIn_UsesWorkingDir(t *testing.T) {
+	runner := &RealCommandRunner{}
+	out, err := runner.RunIn(context.Background(), "/tmp", "pwd")
+	if err != nil {
+		t.Fatalf("failed to run pwd in /tmp: %v", err)
+	}
+	if got := strings.TrimSpace(string(out)); got != "/tmp" {
+		t.Errorf("pwd = %q, want /tmp", got)
+	}
+}
+
+func TestRealCommandRunner_RunIn_ErrorIncludesStderr(t *testing.T) {
+	runner := &RealCommandRunner{}
+	_, err := runner.RunIn(context.Background(), "/tmp", "sh", "-c", "echo boom-in-dir >&2; exit 3")
+	if err == nil {
+		t.Fatal("expected error from failing command, got nil")
+	}
+	if !strings.Contains(err.Error(), "boom-in-dir") {
+		t.Errorf("expected stderr in error, got %q", err.Error())
+	}
+}
+
 func TestRealCommandRunner_ContextCancel(t *testing.T) {
 	runner := &RealCommandRunner{}
 
