@@ -27,6 +27,65 @@ type BundleCmd struct {
 	Info  BundleInfoCmd  `cmd:"" help:"Show bundle config and current version information."                name:"info"`
 }
 
+// Help provides the long-form manual displayed on "pnbapp bundle --help".
+func (c *BundleCmd) Help() string {
+	return `Description:
+  The bundle subsystem packages a directory of pnbapps (plus any raw
+  first-level Kubernetes manifests) into an OCI artifact that can be pushed
+  to a registry, then pulled and applied on an appliance. Embedded secrets
+  can be encrypted with SOPS. Bundles are tagged with auto-incrementing
+  integer tags: on push, the highest existing integer tag is found
+  (ignoring non-integer tags such as v1.0 or latest) and incremented by one.
+
+  The bundle subcommands additionally require oras and either crane or
+  skopeo on PATH (validated lazily); SOPS is required when encryption is
+  configured.
+
+Subcommands:
+  push    Render the pnbapps under a directory and push the result as a new
+          bundle tag to the configured OCI repo.
+  pull    Pull the latest bundle, write its version to the version file, and
+          copy the manifests to the destination directory.
+  watch   Like pull, but in a loop, polling the repo for new bundle versions.
+  info    Show the bundle config, latest remote tag, and current applied
+          version.
+
+Config file (.pnbapp-bundle.yaml):
+  # The OCI repo that bundles are pushed to and pulled from (required).
+  repo: ghcr.io/example/org/appliance-bundles
+
+  # Optional SOPS encryption for embedded secrets. When this whole block is
+  # absent the bundle is pushed unencrypted; pushing a bundle containing
+  # kind: Secret without encryption is an error unless --allow-unencrypted-secrets
+  # is passed to push.
+  encryption:
+    sops:
+      kms_key: "aws:us-east-1:123456789012:key/01234567-89ab-cdef-0123-456789abcdef"
+      age_keys:
+        - "age1qqq599fqc3z6p56zr7p6vmd89wqtg8z3zr3w2q9wvmd89wqtg8z3zr3w2q9wv"
+      encryption_context: "environment=prod"
+
+  # Pull-side defaults; CLI flags override these values.
+  pull:
+    destDir: /opt/pnbapps/bundle
+    versionFile: /opt/pnbapps/bundle-version.txt
+    watchInterval: 10s` +
+		`
+
+Examples:
+  # Create a new bundle from the apps in ./bundle-src and push it
+  pnbapp bundle push ./bundle-src
+
+  # Pull and apply the latest bundle to a custom destination
+  pnbapp bundle pull --dest /opt/pnbapps/bundle --version-file /opt/pnbapps/bundle-version.txt
+
+  # Continuously watch the repo and apply new bundles (poll every 30s)
+  pnbapp bundle watch --interval 30s
+
+  # Inspect the current bundle configuration and versions
+  pnbapp bundle info ./bundle-src`
+}
+
 // BundlePushCmd implements the "bundle push" subcommand.
 type BundlePushCmd struct {
 	Path                    string `arg:"" help:"Path to the directory containing .pnbapp-bundle.yaml and the pnbapps to bundle."`

@@ -26,6 +26,37 @@ func writeBundleConfig(t *testing.T, dir, content string) string {
 
 const bundleConfigFileName = ".pnbapp-bundle.yaml"
 
+// TestBundleCmdHelp verifies the long-form help text is present and covers
+// the documented config file format and subcommands.
+func TestBundleCmdHelp(t *testing.T) {
+	help := (&BundleCmd{}).Help()
+	if help == "" {
+		t.Fatal("expected non-empty help text")
+	}
+	for _, want := range []string{
+		"Description:",
+		"Config file (.pnbapp-bundle.yaml):",
+		"repo: ",
+		"encryption:",
+		"sops:",
+		"kms_key: ",
+		"age_keys:",
+		"pull:",
+		"destDir: ",
+		"versionFile: ",
+		"watchInterval: ",
+		"Examples:",
+		"pnbapp bundle push",
+		"pnbapp bundle pull",
+		"pnbapp bundle watch",
+		"pnbapp bundle info",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help text missing %q", want)
+		}
+	}
+}
+
 // setupBundleSource creates a bundle source dir with an encrypted-enabled
 // config and one first-level raw manifest. It returns the source dir.
 func setupBundleSource(t *testing.T) string {
