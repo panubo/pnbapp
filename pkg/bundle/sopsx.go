@@ -209,6 +209,11 @@ func rewriteSecretDocs(
 		if kind != "Secret" {
 			continue
 		}
+		// Documents other than the first carry their leading "---" separator.
+		// sops rewrites a single-document file without that separator, which
+		// would merge this document into the previous one on reassembly; it is
+		// restored below if missing.
+		hadSeparator := isDocSeparator(firstLine(doc))
 		docFile := filepath.Join(tmpDir, fmt.Sprintf("%04d.yml", i))
 		// #nosec G306 -- temp file holds transient manifest content, removed on exit
 		if err := os.WriteFile(docFile, []byte(doc), 0o600); err != nil {
@@ -221,6 +226,9 @@ func rewriteSecretDocs(
 		out, err := os.ReadFile(docFile)
 		if err != nil {
 			return err
+		}
+		if hadSeparator && !isDocSeparator(firstLine(string(out))) {
+			out = append([]byte("---\n"), out...)
 		}
 		docs[i] = string(out)
 	}
@@ -299,6 +307,14 @@ func splitYAMLDocs(raw []byte) []string {
 		docs = append(docs, strings.Join(cur, "\n"))
 	}
 	return docs
+}
+
+// firstLine returns the first line of s without its newline.
+func firstLine(s string) string {
+	if idx := strings.IndexByte(s, '\n'); idx >= 0 {
+		return s[:idx]
+	}
+	return s
 }
 
 // isDocSeparator reports whether the line is a YAML document start marker.

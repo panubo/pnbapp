@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -139,7 +140,9 @@ func stubSops(t *testing.T, marker string) *testutil.Runner {
 }
 
 // simulateSopsFile finds the -i target file and rewrites its content with a
-// marker prefix, simulating sops' in-place operation.
+// marker prefix, simulating sops' in-place operation. A leading "---" document
+// separator (if any) is kept ahead of the marker, mirroring how sops leaves
+// document structure intact.
 func simulateSopsFile(args []string, marker string) ([]byte, error) {
 	for i, a := range args {
 		if a != "-i" || i+1 >= len(args) {
@@ -149,8 +152,14 @@ func simulateSopsFile(args []string, marker string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		s := string(data)
+		sep := ""
+		if strings.HasPrefix(s, "---\n") {
+			sep = "---\n"
+			s = s[len(sep):]
+		}
 		// #nosec G306,G703 -- simulated sops in-place edit of a test temp file
-		if err := os.WriteFile(args[i+1], []byte(marker+string(data)), 0o600); err != nil {
+		if err := os.WriteFile(args[i+1], []byte(sep+marker+s), 0o600); err != nil {
 			return nil, err
 		}
 	}
@@ -192,7 +201,7 @@ func TestProcessDir_Encrypt(t *testing.T) {
 		!strings.Contains(mixedStr, "  key: value") {
 		t.Errorf("configmap doc was modified: %q", mixedStr)
 	}
-	if !strings.Contains(mixedStr, "ENCRYPTED(A)---\n"+secretDoc) {
+	if !strings.Contains(mixedStr, "---\nENCRYPTED(A)"+secretDoc) {
 		t.Errorf("secret doc was not encrypted: %q", mixedStr)
 	}
 	if idx := strings.Index(mixedStr, "kind: ConfigMap"); idx == -1 ||
@@ -225,6 +234,74 @@ func TestProcessDir_Encrypt(t *testing.T) {
 	}
 	if strings.Count(dual, "ENCRYPTED(A)") != 2 {
 		t.Errorf("expected both secret docs encrypted: %q", dual)
+	}
+}
+
+// simulateSopsFileStripSeparator mimics real sops: it rewrites the -i target
+// in place, prefixing the marker and dropping a leading "---" document
+// separator, as sops does when rewriting a single-document file.
+func simulateSopsFileStripSeparator(args []string, marker string) ([]byte, error) {
+	for i, a := range args {
+		if a != "-i" || i+1 >= len(args) {
+			continue
+		}
+		data, err := os.ReadFile(args[i+1]) // #nosec G304 -- test fixture path
+		if err != nil {
+			return nil, err
+		}
+		data = bytes.TrimPrefix(data, []byte("---\n"))
+		// #nosec G306,G703 -- simulated sops in-place edit of a test temp file
+		if err := os.WriteFile(args[i+1], []byte(marker+string(data)), 0o600); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
+// TestProcessDir_Encrypt_SeparatorPreservedWhenSopsStripsIt is a regression
+// test: sops drops the leading "---" when rewriting a single-document file, so
+// a Secret doc that is not first in the file would lose its document
+// separator on reassembly and merge into the preceding document.
+func TestProcessDir_Encrypt_SeparatorPreservedWhenSopsStripsIt(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeFile(dir+"/mixed.yaml", configMapDoc+"---\n"+secretDoc); err != nil {
+		t.Fatal(err)
+	}
+
+	marker := "ENCRYPTED(sep)"
+	r := testutil.NewRunner(t)
+	r.On("sops", func(args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		switch {
+		case strings.Contains(joined, "filestatus"):
+			return []byte(`{"encrypted":false}`), nil
+		case strings.Contains(joined, "-e"):
+			return simulateSopsFileStripSeparator(args, marker)
+		}
+		t.Fatalf("unexpected sops args: %v", args)
+		return nil, nil
+	})
+	_ = r
+
+	if err := ProcessDir(
+		context.Background(),
+		dir,
+		EncryptMode,
+		[]string{"--age", "age1test"},
+		nil,
+	); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	out, err := readFile(t, dir+"/mixed.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\ndata:\n  key: value\n" +
+		"---\n" + marker +
+		"apiVersion: v1\nkind: Secret\nmetadata:\n  name: topsecret\ntype: Opaque\ndata:\n  password: cGFzc3c=\n"
+	if out != want {
+		t.Errorf("reassembled file:\ngot:  %q\nwant: %q", out, want)
 	}
 }
 
@@ -319,7 +396,7 @@ func TestProcessDir_Decrypt(t *testing.T) {
 	if !strings.Contains(outStr, "ENCRYPTED(x)"+configMapDoc[:40]) {
 		t.Errorf("non-secret doc should be untouched: %q", outStr)
 	}
-	if !strings.Contains(outStr, "DECRYPTED(B)---\nENCRYPTED(x)"+secretDoc) {
+	if !strings.Contains(outStr, "---\nDECRYPTED(B)ENCRYPTED(x)"+secretDoc) {
 		t.Errorf("secret doc was not decrypted: %q", outStr)
 	}
 
