@@ -1,6 +1,7 @@
 package sys
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -31,12 +32,20 @@ type CommandRunner interface {
 // RealCommandRunner executes real system subprocesses.
 type RealCommandRunner struct{}
 
-// Run runs a command and returns its combined stdout/stderr.
+// Run runs a command and returns its stdout. On a non-zero exit the error is
+// enriched with the child's stderr so failure diagnostics are not lost.
 func (r *RealCommandRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	start := time.Now()
 	// #nosec G204 -- name and args are supplied by user CLI parameters
 	cmd := exec.CommandContext(ctx, name, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			err = fmt.Errorf("%w: %s", err, msg)
+		}
+	}
 	if Verbose {
 		duration := time.Since(start).Round(time.Millisecond)
 		cmdStr := name

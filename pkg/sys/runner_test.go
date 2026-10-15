@@ -68,6 +68,25 @@ func TestRealCommandRunner_Run_Failure(t *testing.T) {
 	}
 }
 
+func TestRealCommandRunner_Run_ErrorIncludesStderr(t *testing.T) {
+	runner := &RealCommandRunner{}
+	_, err := runner.Run(context.Background(), "sh", "-c", "echo boom-to-stderr >&2; exit 3")
+	if err == nil {
+		t.Fatal("expected error from failing command, got nil")
+	}
+	if !strings.Contains(err.Error(), "boom-to-stderr") {
+		t.Errorf("expected stderr in error, got %q", err.Error())
+	}
+}
+
+func TestRealCommandRunner_Run_NoErrorOnSuccessWithStderr(t *testing.T) {
+	runner := &RealCommandRunner{}
+	_, err := runner.Run(context.Background(), "sh", "-c", "echo note >&2")
+	if err != nil {
+		t.Errorf("expected success, got %v", err)
+	}
+}
+
 func TestRealCommandRunner_ContextCancel(t *testing.T) {
 	runner := &RealCommandRunner{}
 
