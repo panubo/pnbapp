@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/panubo/pnbapp/internal/testutil"
@@ -353,6 +354,197 @@ func TestDiffGitCmdRun_HelmDiffModeSecretsMasked(t *testing.T) {
 
 	if !strings.Contains(diffOutput, "--------") && !strings.Contains(diffOutput, "++++++++") {
 		t.Errorf("expected redacted masking characters in the diff output, got: %q", diffOutput)
+	}
+}
+
+const rawManifestBase = "apiVersion: v1\nkind: Pod\nmetadata:\n  name: app\nspec:\n  containers:\n    - name: c\n      image: img:v1\n"
+
+const rawManifestLocal = "apiVersion: v1\nkind: Pod\nmetadata:\n  name: app\nspec:\n  containers:\n    - name: c\n      image: img:v2\n"
+
+// TestDiffDirCmdRun_RawFiles_HelmDiffMode verifies that passing two manifest
+// files (instead of directories) diffs them directly with no external
+// commands invoked (no helm, no diff, no kubeconform when disabled).
+func TestDiffDirCmdRun_RawFiles_HelmDiffMode(t *testing.T) {
+	tempDir := t.TempDir()
+	file1 := filepath.Join(tempDir, "base.yaml")
+	file2 := filepath.Join(tempDir, "local.yaml")
+	if err := os.WriteFile(file1, []byte(rawManifestBase), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file2, []byte(rawManifestLocal), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	r := testutil.NewStubRunner(t)
+	var stdoutBuf bytes.Buffer
+	cmd := &DiffDirCmd{Dir1: file1, Dir2: file2, DiffMode: "helm-diff", Kubeconform: false}
+
+	if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+
+	if len(r.Calls) != 0 {
+		t.Errorf("expected no external commands for raw-file helm-diff, got: %+v", r.Calls)
+	}
+	out := stdoutBuf.String()
+	if !strings.Contains(out, "img:v1") || !strings.Contains(out, "img:v2") {
+		t.Errorf("expected diff to include both image versions, got: %q", out)
+	}
+}
+
+// TestDiffDirCmdRun_RawFiles_SystemDiffMode verifies that raw files still
+// route through the system diff binary when --diff-mode is "diff".
+func TestDiffDirCmdRun_RawFiles_SystemDiffMode(t *testing.T) {
+	tempDir := t.TempDir()
+	file1 := filepath.Join(tempDir, "base.yaml")
+	file2 := filepath.Join(tempDir, "local.yaml")
+	if err := os.WriteFile(file1, []byte(rawManifestBase), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file2, []byte(rawManifestLocal), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	r := testutil.NewStubRunner(t)
+	var stdoutBuf bytes.Buffer
+	r.OnStream("diff", func(
+		stdout, stderr io.Writer, stdin io.Reader, args ...string,
+	) error {
+		_, _ = stdout.Write([]byte("--- base.yaml\n+++ local.yaml\n"))
+		return nil
+	}, "--color", "-u")
+
+	cmd := &DiffDirCmd{Dir1: file1, Dir2: file2, DiffMode: "diff", Kubeconform: false}
+	if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+
+	if _, ok := r.CallMatching("diff", "--color", "-u"); !ok {
+		t.Errorf("expected 'diff --color -u' to be executed, got: %+v", r.Calls)
+	}
+	if !strings.Contains(stdoutBuf.String(), "--- base.yaml") {
+		t.Errorf("unexpected diff output: %q", stdoutBuf.String())
+	}
+}
+
+// TestDiffDirCmdRun_RawFiles_Kubeconform verifies raw files are validated with
+// kubeconform when enabled and that the file content is what is validated.
+func TestDiffDirCmdRun_RawFiles_Kubeconform(t *testing.T) {
+	tempDir := t.TempDir()
+	file1 := filepath.Join(tempDir, "base.yaml")
+	file2 := filepath.Join(tempDir, "local.yaml")
+	if err := os.WriteFile(file1, []byte(rawManifestBase), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file2, []byte(rawManifestLocal), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	r := testutil.NewStubRunner(t)
+	var seenMu sync.Mutex
+	seenInputs := []string{}
+	r.OnStream("kubeconform", func(
+		stdout, stderr io.Writer, stdin io.Reader, args ...string,
+	) error {
+		if stdin != nil {
+			data, _ := io.ReadAll(stdin)
+			seenMu.Lock()
+			seenInputs = append(seenInputs, string(data))
+			seenMu.Unlock()
+		}
+		_, _ = stdout.Write([]byte(`{"summary":{"valid":1,"invalid":0,"errors":0,"skipped":0}}`))
+		return nil
+	}, "-strict")
+
+	var stdoutBuf bytes.Buffer
+	cmd := &DiffDirCmd{Dir1: file1, Dir2: file2, DiffMode: "helm-diff", Kubeconform: true}
+	if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+
+	count := 0
+	for _, c := range r.Calls {
+		if c.Name == "kubeconform" {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Errorf("expected kubeconform to run once per side (2), got %d", count)
+	}
+	for _, in := range seenInputs {
+		if !strings.Contains(in, "image: img:") {
+			t.Errorf("expected kubeconform input to be the manifest content, got: %q", in)
+		}
+	}
+}
+
+// TestDiffDirCmdRun_RawFiles_MissingFile verifies a missing file errors.
+func TestDiffDirCmdRun_RawFiles_MissingFile(t *testing.T) {
+	tempDir := t.TempDir()
+	file1 := filepath.Join(tempDir, "base.yaml")
+	if err := os.WriteFile(file1, []byte(rawManifestBase), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &DiffDirCmd{Dir1: file1, Dir2: filepath.Join(tempDir, "nope.yaml"), Kubeconform: false}
+	err := cmd.Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil {
+		t.Fatal("expected error for missing file, got nil")
+	}
+	if !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestDiffGitCmdRun_RawFile verifies diff git works when the target is a raw
+// manifest file (base read from the git worktree, local read from the working
+// tree), with no helm involved.
+func TestDiffGitCmdRun_RawFile(t *testing.T) {
+	repoDir := t.TempDir()
+	fileName := "manifests.yaml"
+	localFile := filepath.Join(repoDir, fileName)
+	if err := os.WriteFile(localFile, []byte(rawManifestLocal), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	r := testutil.NewStubRunner(t)
+	r.On("git", func(...string) ([]byte, error) {
+		return []byte(repoDir), nil
+	}, "rev-parse", "--show-toplevel")
+	r.On("git", func(...string) ([]byte, error) {
+		return []byte(""), nil
+	}, "rev-parse", "--show-prefix")
+	r.On("git", func(...string) ([]byte, error) {
+		return []byte("abcdef123456"), nil
+	}, "rev-parse", "--verify")
+	// worktree add: materialise the base version of the file in the worktree.
+	r.On("git", func(args ...string) ([]byte, error) {
+		for i, a := range args {
+			if a == "--detach" && i+1 < len(args) {
+				target := filepath.Join(args[i+1], fileName)
+				if err := os.WriteFile(target, []byte(rawManifestBase), 0600); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return nil, nil
+	}, "worktree", "add")
+	r.On("git", func(...string) ([]byte, error) { return nil, nil }, "worktree", "remove")
+
+	var stdoutBuf bytes.Buffer
+	cmd := &DiffGitCmd{Base: "main", Path: localFile, DiffMode: "helm-diff", Kubeconform: false}
+	if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+
+	// No helm command should have been executed for a raw-file git diff.
+	for _, c := range r.Calls {
+		if c.Name == "helm" {
+			t.Errorf("expected no helm invocation for raw-file git diff, got: %+v", c)
+		}
+	}
+	out := stdoutBuf.String()
+	if !strings.Contains(out, "img:v1") || !strings.Contains(out, "img:v2") {
+		t.Errorf("expected diff to include both image versions, got: %q", out)
 	}
 }
 
