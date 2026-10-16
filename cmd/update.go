@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -288,6 +289,13 @@ func (c *UpdateCmd) updateApp(
 	// Resolve the x-pnb-ref extension to locate the reference app.
 	cfg, err := app.ReadFile(configPath)
 	if err != nil {
+		if errors.Is(err, app.ErrDecode) {
+			// Summarise detailed YAML decode errors (duplicate keys, unknown
+			// fields, ...) into a short pointer to the validate subcommand.
+			return false, "", errors.New(
+				"failed validation (check config.yaml with pnbapp validate)",
+			)
+		}
 		return false, "", fmt.Errorf("failed to read %s: %w", relConfig, err)
 	}
 	pnbRef, ok := app.PnbRef(cfg)

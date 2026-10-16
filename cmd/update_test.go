@@ -424,6 +424,29 @@ func TestUpdateCmdRun_NoValuesBaseInReference(t *testing.T) {
 	}
 }
 
+func TestUpdateCmdRun_LocalConfigInvalid(t *testing.T) {
+	appDir, refRoot, _ := newUpdateEnv(t)
+
+	// A config.yaml with a duplicate top-level key fails strict decoding; the
+	// error must be summarised rather than dumping the YAML error.
+	appCfg := filepath.Join(appDir, "config.yaml")
+	// #nosec G306 -- test fixture file inside t.TempDir
+	if err := os.WriteFile(
+		appCfg,
+		[]byte("x-pnb-ref: apps/argocd\nchart: argocd\nreleaseName: a\nreleaseName: b\n"),
+		0o600,
+	); err != nil {
+		t.Fatalf("failed to write config: %v", err)
+	}
+
+	err := (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
+		&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	want := "failed validation (check config.yaml with pnbapp validate)"
+	if err == nil || err.Error() != want {
+		t.Errorf("expected summarised error %q, got: %v", want, err)
+	}
+}
+
 func TestUpdateCmdRun_MultipleApps(t *testing.T) {
 	// Two independent app/reference environments, updated in one invocation.
 	appDir1, refRoot1, _ := newUpdateEnv(t)
