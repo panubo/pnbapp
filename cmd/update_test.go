@@ -257,10 +257,14 @@ func TestUpdateCmdRun_ReferenceAppNotFound(t *testing.T) {
 		_ = os.WriteFile(appCfg, original, 0o600)
 	})
 
+	var stdout strings.Builder
 	err = (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
-		&Globals{Stdout: io.Discard, Stderr: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "not found in reference") {
-		t.Errorf("expected 'not found in reference' error, got: %v", err)
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err == nil {
+		t.Fatal("expected non-zero exit for a missing reference app")
+	}
+	if !strings.Contains(stdout.String(), "not found in reference") {
+		t.Errorf("stdout = %q, want 'not found in reference' detail", stdout.String())
 	}
 }
 
@@ -283,10 +287,14 @@ func TestUpdateCmdRun_ReferenceAppDirWithoutConfig(t *testing.T) {
 		t.Fatalf("failed to write config: %v", err)
 	}
 
+	var stdout strings.Builder
 	err := (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
-		&Globals{Stdout: io.Discard, Stderr: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "not found in reference") {
-		t.Errorf("expected 'not found in reference' error, got: %v", err)
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err == nil {
+		t.Fatal("expected non-zero exit for a reference app without config.yaml")
+	}
+	if !strings.Contains(stdout.String(), "not found in reference") {
+		t.Errorf("stdout = %q, want 'not found in reference' detail", stdout.String())
 	}
 }
 
@@ -306,8 +314,9 @@ func TestUpdateCmdRun_NoChanges(t *testing.T) {
 	if !strings.Contains(out, "ok") || !strings.Contains(out, "up to date") {
 		t.Errorf("stdout = %q, want single 'ok ... up to date' line", out)
 	}
-	if strings.Contains(out, "updated") || strings.Contains(out, "replaced") {
-		t.Errorf("stdout = %q, must not report writes for an unchanged app", out)
+	statusLine := strings.SplitN(out, "\n", 2)[0]
+	if strings.Contains(statusLine, "updated") || strings.Contains(statusLine, "replaced") {
+		t.Errorf("status line = %q, must not report writes for an unchanged app", statusLine)
 	}
 }
 
@@ -382,10 +391,14 @@ func TestUpdateCmdRun_MergedConfigInvalidUnknownField(t *testing.T) {
 		t.Fatalf("failed to write reference config: %v", err)
 	}
 
+	var stdout strings.Builder
 	err = (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
-		&Globals{Stdout: io.Discard, Stderr: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "failed validation") {
-		t.Errorf("expected merged config validation error, got: %v", err)
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err == nil {
+		t.Fatal("expected non-zero exit for an invalid merged config")
+	}
+	if !strings.Contains(stdout.String(), "failed validation") {
+		t.Errorf("stdout = %q, want merged config validation detail", stdout.String())
 	}
 
 	// The local app must be completely untouched.
@@ -413,10 +426,14 @@ func TestUpdateCmdRun_MergedConfigMissingChart(t *testing.T) {
 		t.Fatalf("failed to write reference config: %v", err)
 	}
 
+	var stdout strings.Builder
 	err := (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
-		&Globals{Stdout: io.Discard, Stderr: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "failed validation") {
-		t.Errorf("expected merged config validation error, got: %v", err)
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err == nil {
+		t.Fatal("expected non-zero exit for an invalid merged config")
+	}
+	if !strings.Contains(stdout.String(), "failed validation") {
+		t.Errorf("stdout = %q, want merged config validation detail", stdout.String())
 	}
 }
 
@@ -468,11 +485,15 @@ func TestUpdateCmdRun_LocalConfigInvalid(t *testing.T) {
 		t.Fatalf("failed to write config: %v", err)
 	}
 
+	var stdout strings.Builder
 	err := (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
-		&Globals{Stdout: io.Discard, Stderr: io.Discard})
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err == nil {
+		t.Fatal("expected non-zero exit for an invalid local config")
+	}
 	want := "failed validation (check config.yaml with pnbapp validate)"
-	if err == nil || err.Error() != want {
-		t.Errorf("expected summarised error %q, got: %v", want, err)
+	if !strings.Contains(stdout.String(), want) {
+		t.Errorf("stdout = %q, want summarised error %q", stdout.String(), want)
 	}
 }
 
@@ -503,7 +524,7 @@ func TestUpdateCmdRun_MultipleApps(t *testing.T) {
 
 	// Multiple targets: one line per app plus a summary.
 	if strings.Count(stdout.String(), "ok") != 2 ||
-		!strings.Contains(stdout.String(), "Summary: 2 app(s)") {
+		!strings.Contains(stdout.String(), "Success: 2 app(s)") {
 		t.Errorf("stdout = %q, want two status lines and a summary", stdout.String())
 	}
 }
@@ -617,7 +638,7 @@ func TestUpdateCmdRun_RecursiveSearch(t *testing.T) {
 
 	// Two targets: one status line per app plus a summary.
 	if strings.Count(stdout.String(), "ok") != 2 ||
-		!strings.Contains(stdout.String(), "Summary: 2 app(s)") {
+		!strings.Contains(stdout.String(), "Success: 2 app(s)") {
 		t.Errorf("stdout = %q, want two status lines and a summary", stdout.String())
 	}
 }
@@ -648,6 +669,12 @@ func TestUpdateCmdRun_MultipleAppsOneFails(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "FAILED") {
 		t.Errorf("stdout = %q, want FAILED status line for the bad app", stdout.String())
+	}
+	if !strings.Contains(
+		stdout.String(),
+		"FAILED: 2 app(s) — 1 updated, 0 up to date, 0 skipped, 1 failed",
+	) {
+		t.Errorf("stdout = %q, want FAILED summary line", stdout.String())
 	}
 
 	// The healthy app must still have been updated.

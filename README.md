@@ -289,7 +289,14 @@ apps/cluster1/local-only  skipped no x-pnb-ref found in config.yaml
 apps/cluster1/legacy      FAILED  reference app "apps/legacy" not found in reference
 ```
 
-Pnbapps without an `x-pnb-ref` extension are `skipped` — they are not counted as failures. A summary line is appended when more than one pnbapp is processed and none fail (`Summary: 4 app(s) — 1 updated, 1 up to date, 1 skipped, 1 failed`). When any pnbapp fails, no summary line is printed — the command exits non-zero with `N of M app(s) failed to update`.
+Pnbapps without an `x-pnb-ref` extension are `skipped` — they are not counted as failures. A summary line is always printed, prefixed with the run outcome:
+
+```text
+Success: 4 app(s) — 1 updated, 1 up to date, 1 skipped, 0 failed
+FAILED: 4 app(s) — 0 updated, 1 up to date, 0 skipped, 3 failed
+```
+
+A failed run exits non-zero.
 
 Two files are updated:
 - **`config.yaml`** — deep-merged with `<ref>/<x-pnb-ref>/config.yaml`; on any conflict the reference value takes priority. The merged result is validated (the same checks as `pnbapp validate`) before it is written; if it fails validation nothing is written.

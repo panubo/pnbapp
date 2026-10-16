@@ -58,12 +58,12 @@ func (c *UpdateCmd) Help() string {
     apps/cluster1/local-only  skipped no x-pnb-ref found in config.yaml
     apps/cluster1/legacy      FAILED  reference app "apps/legacy" not found in reference
 
-  A summary line is appended for multiple pnbapps when none fail:
+  A summary line is always printed, prefixed with the run outcome:
 
-    Summary: 4 app(s) — 1 updated, 1 up to date, 1 skipped, 1 failed
+    Success: 3 app(s) — 1 updated, 1 up to date, 1 skipped, 0 failed
+    FAILED: 4 app(s) — 0 updated, 1 up to date, 0 skipped, 3 failed
 
-  When any pnbapp fails, no summary line is printed; the command exits
-  non-zero with "N of M app(s) failed to update".
+  A failed run exits non-zero.
 
 Prerequisites:
   - none; this command only reads and writes local files.
@@ -125,12 +125,6 @@ func (c *UpdateCmd) Run(g *Globals) error {
 		})
 	}
 
-	if len(results) == 1 && results[0].err != nil {
-		// Single pnbapp: skip the table; the detailed error is returned
-		// directly and printed by the caller.
-		return results[0].err
-	}
-
 	// Print one aligned line per pnbapp. Column widths are derived from the
 	// data so dir, status and detail always line up.
 	type line struct {
@@ -174,22 +168,23 @@ func (c *UpdateCmd) Run(g *Globals) error {
 		_, _ = fmt.Fprintf(stdout, "%-*s  %-*s  %s\n", dirW+2, l.dir, statusW+2, l.status, l.detail)
 	}
 
+	// Always print a summary line, prefixed with the run outcome.
+	label := "Success"
 	if failed > 0 {
-		// The error line is the summary for a failed run; printing the
-		// Summary line as well would be redundant.
-		return fmt.Errorf("%d of %d app(s) failed to update", failed, len(results))
+		label = "FAILED"
 	}
+	changedLabel := "updated"
+	if g.DryRun {
+		changedLabel = "would be updated"
+	}
+	_, _ = fmt.Fprintf(
+		stdout,
+		"\n%s: %d app(s) — %d %s, %d up to date, %d skipped, %d failed\n",
+		label, len(results), updated, changedLabel, unchanged, skipped, failed,
+	)
 
-	if len(results) > 1 {
-		changedLabel := "updated"
-		if g.DryRun {
-			changedLabel = "would be updated"
-		}
-		_, _ = fmt.Fprintf(
-			stdout,
-			"\nSummary: %d app(s) — %d %s, %d up to date, %d skipped, %d failed\n",
-			len(results), updated, changedLabel, unchanged, skipped, failed,
-		)
+	if failed > 0 {
+		return fmt.Errorf("%d of %d app(s) failed to update", failed, len(results))
 	}
 	return nil
 }
