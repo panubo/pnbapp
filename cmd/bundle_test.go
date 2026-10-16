@@ -70,12 +70,12 @@ func setupBundleSource(t *testing.T) string {
 	return src
 }
 
-func mockCraneTag(t *testing.T, r *testutil.Runner, tag string) {
+func mockOrasTags(t *testing.T, r *testutil.Runner, tag string) {
 	t.Helper()
-	fakeToolOnPath(t, "crane")
-	r.On("crane", func(...string) ([]byte, error) {
+	fakeToolOnPath(t, "oras")
+	r.On("oras", func(...string) ([]byte, error) {
 		return []byte(tag + "\n"), nil
-	}, "ls")
+	}, "repo", "tags")
 }
 
 // fakeToolOnPath places a dummy executable named `tool` on PATH so that the
@@ -99,7 +99,7 @@ func TestBundlePushCmdRun_UnencryptedSecretsBlocked(t *testing.T) {
 		[]byte("apiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n"), 0o600)
 
 	r := testutil.NewRunner(t)
-	mockCraneTag(t, r, "3")
+	mockOrasTags(t, r, "3")
 
 	var stdout bytes.Buffer
 	cmd := &BundlePushCmd{Path: src, ConfigPath: filepath.Join(src, bundleConfigFileName)}
@@ -120,7 +120,7 @@ func TestBundlePushCmdRun_UnencryptedSecretsAllowed(t *testing.T) {
 		[]byte("apiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n"), 0o600)
 
 	r := testutil.NewRunner(t)
-	mockCraneTag(t, r, "3")
+	mockOrasTags(t, r, "3")
 	r.On("oras", func(args ...string) ([]byte, error) {
 		for _, want := range []string{"push", "registry.example.com/acme/bundle:4"} {
 			if !strings.Contains(strings.Join(args, " "), want) {
@@ -147,7 +147,7 @@ func TestBundlePushCmdRun_Encrypted(t *testing.T) {
 	src := setupBundleSource(t)
 
 	r := testutil.NewRunner(t)
-	mockCraneTag(t, r, "2")
+	mockOrasTags(t, r, "2")
 	// sops filestatus: not encrypted; -e: no-op success.
 	r.On("sops", func(...string) ([]byte, error) {
 		return []byte(`{"encrypted":false}`), nil
@@ -179,7 +179,7 @@ func TestBundlePushCmdRun_Dryrun(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(oldWd) })
 
 	r := testutil.NewRunner(t)
-	mockCraneTag(t, r, "0")
+	mockOrasTags(t, r, "0")
 	r.On("sops", func(...string) ([]byte, error) {
 		return []byte(`{"encrypted":false}`), nil
 	}, "filestatus")
@@ -239,7 +239,7 @@ func TestBundlePushCmdRun_DryrunTemplatesApps(t *testing.T) {
 			return nil
 		},
 	)
-	mockCraneTag(t, r, "0")
+	mockOrasTags(t, r, "0")
 
 	// chdir so the tarball lands in a temp dir.
 	oldWd, _ := os.Getwd()
@@ -323,7 +323,7 @@ func TestBundlePullCmdRun(t *testing.T) {
 	configPath := writeBundleConfig(t, base, "repo: registry.example.com/acme/bundle\n")
 
 	r := testutil.NewRunner(t)
-	mockCraneTag(t, r, "7")
+	mockOrasTags(t, r, "7")
 	// oras pull: materialize a manifests/ dir with a file in the scratch dir.
 	r.On("oras", func(args ...string) ([]byte, error) {
 		// The last arg is the scratch dir for our Pull implementation.
@@ -365,7 +365,7 @@ func TestBundlePullCmdRun_NoTag(t *testing.T) {
 	configPath := writeBundleConfig(t, base, "repo: registry.example.com/acme/bundle\n")
 
 	r := testutil.NewRunner(t)
-	mockCraneTag(t, r, "")
+	mockOrasTags(t, r, "")
 
 	cmd := &BundlePullCmd{
 		ConfigPath:  configPath,
@@ -413,7 +413,7 @@ func TestBundleInfoCmdRun(t *testing.T) {
 		"\n  versionFile: "+versionFile+"\n")
 
 	r := testutil.NewRunner(t)
-	mockCraneTag(t, r, "9")
+	mockOrasTags(t, r, "9")
 
 	var stdout bytes.Buffer
 	cmd := &BundleInfoCmd{ConfigPath: configPath, Path: base}

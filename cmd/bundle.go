@@ -37,9 +37,8 @@ func (c *BundleCmd) Help() string {
   integer tags: on push, the highest existing integer tag is found
   (ignoring non-integer tags such as v1.0 or latest) and incremented by one.
 
-  The bundle subcommands additionally require oras and either crane or
-  skopeo on PATH (validated lazily); SOPS is required when encryption is
-  configured.
+  The bundle subcommands additionally require oras on PATH (validated
+  lazily); SOPS is required when encryption is configured.
 
 Subcommands:
   push    Render the pnbapps under a directory and push the result as a new
@@ -410,7 +409,7 @@ func (c *BundleInfoCmd) Run(g *Globals) error {
 	}
 
 	if !bundle.TagToolingAvailable() {
-		warn("neither crane nor skopeo found on PATH; latest tag cannot be resolved")
+		warn("oras not found on PATH; latest tag cannot be resolved")
 	}
 
 	latestStr := "unknown"

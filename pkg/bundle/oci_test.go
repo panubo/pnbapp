@@ -9,15 +9,15 @@ import (
 	"github.com/panubo/pnbapp/internal/testutil"
 )
 
-func TestListTags_Crane(t *testing.T) {
-	stubLookPath(t, "crane")
+func TestListTags(t *testing.T) {
 	r := testutil.NewRunner(t)
-	r.On("crane", func(args ...string) ([]byte, error) {
-		if !strings.Contains(strings.Join(args, " "), "ls") {
-			t.Fatalf("unexpected crane args: %v", args)
+	r.On("oras", func(args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		if !strings.Contains(joined, "repo") || !strings.Contains(joined, "tags") {
+			t.Fatalf("unexpected oras args: %v", args)
 		}
 		return []byte("1\nv2\n10\n\nlatest\n3\n"), nil
-	}, "ls")
+	}, "repo", "tags")
 
 	tags, err := ListTags(context.Background(), "registry.example.com/bundle")
 	if err != nil {
@@ -34,67 +34,21 @@ func TestListTags_Crane(t *testing.T) {
 	}
 }
 
-func TestListTags_SkopeoFallback(t *testing.T) {
-	stubLookPath(t, "skopeo")
+func TestListTags_Error(t *testing.T) {
 	r := testutil.NewRunner(t)
-	r.On("skopeo", func(args ...string) ([]byte, error) {
-		joined := strings.Join(args, " ")
-		if !strings.Contains(joined, "list-tags") || !strings.Contains(joined, "docker://") {
-			t.Fatalf("unexpected skopeo args: %v", args)
-		}
-		return []byte(`{"Tags":["0","7","14","v1.0"]}`), nil
-	}, "list-tags")
-
-	tags, err := ListTags(context.Background(), "registry.example.com/bundle")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	r.On("oras", func(...string) ([]byte, error) {
+		return nil, errors.New("boom")
+	}, "repo", "tags")
+	if _, err := ListTags(context.Background(), "repo"); err == nil {
+		t.Error("expected error")
 	}
-	if len(tags) != 4 || tags[0] != "0" || tags[2] != "14" {
-		t.Errorf("unexpected tags: %v", tags)
-	}
-}
-
-func TestListTags_NeitherTool(t *testing.T) {
-	stubLookPath(t)
-	testutil.NewRunner(t)
-
-	_, err := ListTags(context.Background(), "registry.example.com/bundle")
-	if err == nil || !strings.Contains(err.Error(), "neither crane nor skopeo") {
-		t.Errorf("expected tooling error, got %v", err)
-	}
-}
-
-func TestListTags_Errors(t *testing.T) {
-
-	t.Run("crane fails", func(t *testing.T) {
-		stubLookPath(t, "crane")
-		r := testutil.NewRunner(t)
-		r.On("crane", func(...string) ([]byte, error) {
-			return nil, errors.New("boom")
-		}, "ls")
-		if _, err := ListTags(context.Background(), "repo"); err == nil {
-			t.Error("expected error")
-		}
-	})
-
-	t.Run("skopeo bad json", func(t *testing.T) {
-		stubLookPath(t, "skopeo")
-		r := testutil.NewRunner(t)
-		r.On("skopeo", func(...string) ([]byte, error) {
-			return []byte("not json"), nil
-		}, "list-tags")
-		if _, err := ListTags(context.Background(), "repo"); err == nil {
-			t.Error("expected error")
-		}
-	})
 }
 
 func TestLatestTag(t *testing.T) {
-	stubLookPath(t, "crane")
 	r := testutil.NewRunner(t)
-	r.On("crane", func(...string) ([]byte, error) {
+	r.On("oras", func(...string) ([]byte, error) {
 		return []byte("1\n3\nv2\n10\n-1\n0\njunk\n"), nil
-	}, "ls")
+	}, "repo", "tags")
 
 	got, err := LatestTag(context.Background(), "repo")
 	if err != nil {
@@ -106,11 +60,10 @@ func TestLatestTag(t *testing.T) {
 }
 
 func TestLatestTag_Empty(t *testing.T) {
-	stubLookPath(t, "crane")
 	r := testutil.NewRunner(t)
-	r.On("crane", func(...string) ([]byte, error) {
+	r.On("oras", func(...string) ([]byte, error) {
 		return []byte(""), nil
-	}, "ls")
+	}, "repo", "tags")
 
 	got, err := LatestTag(context.Background(), "repo")
 	if err != nil {
@@ -119,6 +72,21 @@ func TestLatestTag_Empty(t *testing.T) {
 	if got != 0 {
 		t.Errorf("LatestTag = %d, want 0", got)
 	}
+}
+
+func TestTagToolingAvailable(t *testing.T) {
+	t.Run("oras present", func(t *testing.T) {
+		stubLookPath(t, "oras")
+		if !TagToolingAvailable() {
+			t.Error("expected TagToolingAvailable true when oras is on PATH")
+		}
+	})
+	t.Run("oras absent", func(t *testing.T) {
+		stubLookPath(t)
+		if TagToolingAvailable() {
+			t.Error("expected TagToolingAvailable false when oras is not on PATH")
+		}
+	})
 }
 
 func TestPush(t *testing.T) {

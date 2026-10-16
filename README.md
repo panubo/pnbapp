@@ -6,12 +6,11 @@ CLI tool for managing Kubernetes applications with Helm and ArgoCD.
 - **Helm v3** (Required)
 - **Kubeconform** (Required, used to validate generated Kubernetes manifests using `-strict -skip-missing-schemas` validation)
 - **SOPS** (Optional, required if decrypting raw secrets inside `extras/` using `x-sops-extras: true` and `--sops`)
-- **oras** (Optional, required by the `bundle` subcommands to push/pull OCI artifacts)
-- **crane** or **skopeo** (Optional, required by the `bundle` subcommands to list repository tags; skopeo's output is parsed natively, no `jq` needed)
+- **oras** (Optional, required by the `bundle` subcommands to push/pull OCI artifacts and list repository tags)
 
 **IMPORTANT:** Only Helm v3 is supported. Additional work will be required to support post render hooks under Helm v4.
 
-The `oras` and `crane`/`skopeo` dependencies are only needed for the `bundle` subcommands; they are validated lazily at command start with clear error messages.
+The `oras` dependency is only needed for the `bundle` subcommands; it is validated lazily at command start with clear error messages.
 
 ## Global Flags
 
@@ -185,7 +184,7 @@ Compares pnbapps with a reference source and updates the config.yaml and any X-b
 
 Packages a directory of pnbapp directories (plus any raw first-level Kubernetes manifests) into an OCI artifact, optionally encrypting embedded secrets with SOPS, and manages pulling and applying those bundles on an appliance. Uses a `.pnbapp-bundle.yaml` config file (see [Bundle config files](#bundle-config-files) below).
 
-The bundle subcommands additionally require **`oras`** and either **`crane`** or **`skopeo`** on PATH (validated lazily with clear error messages). `SOPS` is required when `encryption` is configured.
+The bundle subcommands additionally require **`oras`** on PATH (validated lazily with clear error messages). `SOPS` is required when `encryption` is configured.
 
 **Tagging:** bundles are tagged with auto-incrementing **integer** tags. On push, the highest existing integer tag is found (ignoring non-integer tags such as `v1.0`/`latest`) and incremented by one. Non-integer tags in the repo are left alone.
 

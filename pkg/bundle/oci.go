@@ -2,8 +2,6 @@ package bundle
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os/exec"
 	"strconv"
@@ -16,36 +14,15 @@ import (
 // (the PATH on a dev machine is otherwise test-fragile).
 var lookPath = exec.LookPath
 
-// ListTags lists the tags of an OCI repository, preferring `crane` and falling
-// back to `skopeo` when crane is not available. Skopeo's JSON output is parsed
-// natively; no external JSON tooling is required.
+// ListTags lists the tags of an OCI repository using oras. The default text
+// output is one tag per line (unsorted); callers compute what they need from
+// the full list (see LatestTag).
 func ListTags(ctx context.Context, repo string) ([]string, error) {
-	if _, err := lookPath("crane"); err == nil {
-		out, err := sys.Runner.Run(ctx, "crane", "ls", repo)
-		if err != nil {
-			return nil, fmt.Errorf("crane ls %s failed: %w", repo, err)
-		}
-		return splitLines(out), nil
+	out, err := sys.Runner.Run(ctx, "oras", "repo", "tags", repo)
+	if err != nil {
+		return nil, fmt.Errorf("oras repo tags %s failed: %w", repo, err)
 	}
-
-	if _, err := lookPath("skopeo"); err == nil {
-		out, err := sys.Runner.Run(ctx, "skopeo", "list-tags", "--json", "docker://"+repo)
-		if err != nil {
-			return nil, fmt.Errorf("skopeo list-tags %s failed: %w", repo, err)
-		}
-		var res struct {
-			Tags []string `json:"Tags"`
-		}
-		if err := json.Unmarshal(out, &res); err != nil {
-			return nil, fmt.Errorf("failed to parse skopeo list-tags output: %w", err)
-		}
-		return res.Tags, nil
-	}
-
-	return nil, errors.New(
-		"neither crane nor skopeo found on PATH; " +
-			"install crane or skopeo to use bundle tag listing",
-	)
+	return splitLines(out), nil
 }
 
 // LatestTag returns the highest integer-only tag in the repository, or 0 when
@@ -121,12 +98,9 @@ func splitLines(out []byte) []string {
 	return lines
 }
 
-// TagToolingAvailable reports whether at least one tag-listing tool
-// (crane or skopeo) is on PATH.
+// TagToolingAvailable reports whether oras (used to list repository tags)
+// is on PATH.
 func TagToolingAvailable() bool {
-	if _, err := lookPath("crane"); err == nil {
-		return true
-	}
-	_, err := lookPath("skopeo")
+	_, err := lookPath("oras")
 	return err == nil
 }

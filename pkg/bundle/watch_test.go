@@ -41,11 +41,10 @@ func (c *captureLogs) Logf(format string, args ...any) {
 func (c *captureLogs) String() string { return c.buf.String() }
 
 func TestWatch_PullsNewerTag(t *testing.T) {
-	stubLookPath(t, "crane")
 	r := testutil.NewRunner(t)
-	r.On("crane", func(...string) ([]byte, error) {
+	r.On("oras", func(...string) ([]byte, error) {
 		return []byte("5\n"), nil
-	}, "ls")
+	}, "repo", "tags")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var pulls int32
@@ -79,11 +78,10 @@ func TestWatch_PullsNewerTag(t *testing.T) {
 }
 
 func TestWatch_NoUpdate(t *testing.T) {
-	stubLookPath(t, "crane")
 	r := testutil.NewRunner(t)
-	r.On("crane", func(...string) ([]byte, error) {
+	r.On("oras", func(...string) ([]byte, error) {
 		return []byte("3\n"), nil
-	}, "ls")
+	}, "repo", "tags")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var pulls int32
@@ -115,11 +113,10 @@ func TestWatch_NoUpdate(t *testing.T) {
 }
 
 func TestWatch_PullFailuresAreNotFatal(t *testing.T) {
-	stubLookPath(t, "crane")
 	r := testutil.NewRunner(t)
-	r.On("crane", func(...string) ([]byte, error) {
+	r.On("oras", func(...string) ([]byte, error) {
 		return []byte("9\n"), nil
-	}, "ls")
+	}, "repo", "tags")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var attempts int32
@@ -155,8 +152,10 @@ func TestWatch_PullFailuresAreNotFatal(t *testing.T) {
 }
 
 func TestWatch_ListTagsErrorIsFatal(t *testing.T) {
-	stubLookPath(t) // neither crane nor skopeo
-	testutil.NewRunner(t)
+	r := testutil.NewRunner(t)
+	r.On("oras", func(...string) ([]byte, error) {
+		return nil, errors.New("boom")
+	}, "repo", "tags")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

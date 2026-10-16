@@ -10,7 +10,7 @@ Once a feature is implemented, the codebase is the source of truth — specs her
 It uses:
 - `alecthomas/kong` for command line parameter parsing and routing.
 - Standard libraries and structured modules under `pkg/` for template rendering and validations.
-- A `sys.CommandRunner` interface for all external process execution (helm, sops, kubeconform, git, oras, crane/skopeo), which makes every command mockable in tests.
+- A `sys.CommandRunner` interface for all external process execution (helm, sops, kubeconform, git, oras), which makes every command mockable in tests.
 
 ## Commands Specification
 
@@ -95,15 +95,13 @@ pnbapp bundle info   [--config PATH] [path]
    - Other kinds → skipped.
    - All sops invocations are shelled out via `sys.Runner`.
 4. **Push** to OCI registry (shelled out via `sys.Runner`):
-   - Latest tag: `crane ls <repo>` (plain one-tag-per-line output) filtered to integer-only
-     tags, natural-sorted, max (0 if none). Fallback: `skopeo list-tags --json docker://<repo>`
-     whose `"Tags"` array is parsed natively in Go with `encoding/json` — **no `jq`**.
-     Neither present → error instructing to install `crane` or `skopeo`.
+   - Latest tag: `oras repo tags <repo>` (one tag per line, unsorted) filtered to
+     integer-only tags, max (0 if none).
    - New tag = latest + 1. `oras push --image-spec v1.0 --artifact-type=application/vnd.panubo.pnbapp.bundle <repo>:<tag> .` from the scratch dir.
 
 #### Pull pipeline
 
-1. Latest integer tag via crane/skopeo; **no tags → error "No tag found"** (version file is
+1. Latest integer tag via oras; **no tags → error "No tag found"** (version file is
    written only after a tag is resolved).
 2. Write tag to `versionFile` (default from config, else required via `--version-file`).
 3. `oras pull <repo>:<tag>` into the scratch dir.
@@ -136,28 +134,27 @@ cmd/bundle.go            — thin kong wiring (BundleCmd group + push/pull/watch
 pkg/bundle/config.go     — BundleConfig parse/validate, SOPS arg assembly
 pkg/bundle/gather.go     — scratch mgmt, first-level *.yaml copy, per-subdir in-process render
 pkg/bundle/sopsx.go      — doc split/join, Secret/List detection, sops CLI encrypt/decrypt
-pkg/bundle/oci.go        — ListTags (crane→skopeo fallback), Push, Pull via sys.Runner
+pkg/bundle/oci.go        — ListTags (oras repo tags), Push, Pull via sys.Runner
 pkg/bundle/apply.go      — list reconciliation, truncate, copy
 pkg/bundle/watch.go      — poll loop (injectable clock/sleeper for tests)
 ```
 
-All external processes (`sops`, `oras`, `crane`, `skopeo`) run through `sys.Runner`.
+All external processes (`sops`, `oras`) run through `sys.Runner`.
 
 #### System dependencies (conditional)
 
-`bundle` additionally requires: **oras** ≥ 1.0.0, and either **crane** or **skopeo**
-(skopeo output is parsed in Go, no `jq` needed), and **sops** when `encryption` is
-configured. Validated
-lazily at command start with clear error messages.
+`bundle` additionally requires: **oras** ≥ 1.0.0 (push, pull, and tag listing), and
+**sops** when `encryption` is configured. Validated lazily at command start with clear
+error messages.
 
 #### Testing
 
 - Unit (mock runner + `t.TempDir`): config validation & SOPS arg assembly; gather (file copy,
   per-subdir render assertions); sopsx (multi-doc round-trip ordering, Secret encrypt args,
-  List error, unencrypted-secrets guard + bypass); oci (crane/skopeo/none, tag 0, increment);
+  List error, unencrypted-secrets guard + bypass); oci (oras tag listing, tag 0, increment);
   apply (truncate only removed, list rewrite); watch (newer/equal/older tag, fake clock).
-- E2E (`//go:build integration`, `cmd/e2e_test.go`): push→pull roundtrip using fake
-  `oras`/`crane` shell shims on PATH simulating a repo with tag files (deterministic, CI-safe).
+- E2E (`//go:build integration`, `cmd/e2e_test.go`): push→pull roundtrip using a fake
+  `oras` shell shim on PATH simulating a repo with tag files (deterministic, CI-safe).
 
 #### Phasing
 
@@ -173,4 +170,4 @@ lazily at command start with clear error messages.
 - `tagPrefix` config (e.g. `dev-42` tags) to avoid integer-tag collisions between bundles
   sharing a registry.
 - Multiple source dirs / `--exclude` patterns on push.
-- Native Go OCI client (oras-go / go-containerregistry) to drop the oras/crane system deps.
+- Native Go OCI client (oras-go / go-containerregistry) to drop the oras system dep.

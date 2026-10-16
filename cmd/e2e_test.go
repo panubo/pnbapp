@@ -184,18 +184,14 @@ func TestE2E_Template_PostRenderer(t *testing.T) {
 // contents into $FAKE_REGISTRY/<ref>/ and `oras pull` copies them back out.
 // This makes the push -> pull roundtrip deterministic and CI-safe.
 
-const fakeCraneShim = `#!/bin/sh
-# crane ls <repo>
-if [ "$1" = "ls" ]; then
-  cat "${FAKE_REGISTRY}/tags.txt" 2>/dev/null
-fi
-exit 0
-`
-
 const fakeOrasShim = `#!/bin/sh
 cmd="$1"
 shift
 case "$cmd" in
+repo)
+  # oras repo tags <repo>
+  cat "${FAKE_REGISTRY}/tags.txt" 2>/dev/null
+  ;;
 push)
   # oras push --image-spec v1.0 --artifact-type=<type> <ref> <srcdir>
   ref=""; src=""
@@ -209,7 +205,7 @@ push)
   regdir="$FAKE_REGISTRY/$(printf '%s' "$ref" | tr '/:' '__')"
   mkdir -p "$regdir"
   cp -R "$src"/. "$regdir"/
-  # Record the integer tag (crane ls emits bare tags, not repo:tag refs).
+  # Record the integer tag (repo tags emits bare tags, not repo:tag refs).
   echo "${ref##*:}" >> "$FAKE_REGISTRY/tags.txt"
   ;;
 pull)
@@ -236,7 +232,7 @@ exit 0
 
 // TestE2E_Bundle_PushPullRoundtrip builds the real binary and runs
 // `pnbapp bundle push` then `pnbapp bundle pull` against a fake
-// directory-backed OCI registry (fake oras/crane shims) and a real git
+// directory-backed OCI registry (fake oras shim) and a real git
 // repository (fake helm/kubeconform shims). It asserts the pushed bundle is
 // pulled back and applied to the destination, and that the version file is
 // written.
@@ -290,7 +286,6 @@ func TestE2E_Bundle_PushPullRoundtrip(t *testing.T) {
 	for name, content := range map[string]string{
 		"helm":        fakeHelmShim,
 		"kubeconform": fakeKubeconformShim,
-		"crane":       fakeCraneShim,
 		"oras":        fakeOrasShim,
 	} {
 		if err := os.WriteFile(filepath.Join(binDir, name), []byte(content), 0o755); err != nil {
