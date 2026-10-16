@@ -40,10 +40,21 @@ func (c *UpdateCmd) Help() string {
   Each pnbapp is processed independently. An error in one pnbapp (e.g. an
   invalid merged config.yaml) is reported, the remaining pnbapps are still
   processed, and the command exits non-zero if any pnbapp fails.
+  Single-pnbapp invocations fail immediately with the detailed error.
 
   With -r, each path is treated as a search root instead of a pnbapp itself:
   every directory containing a config.yaml is updated, and the search stops
   descending once such a directory is found.
+
+  Output: one line per pnbapp, with paths relative to the enclosing git
+  repository root (falling back to the current directory outside a
+  repository). Example:
+
+    apps/cluster1/argocd      ok      up to date
+    apps/cluster1/prometheus  ok      config.yaml updated, values-base.yaml replaced
+    apps/cluster1/legacy      FAILED  no x-pnb-ref found in config.yaml
+
+    Summary: 3 app(s) — 1 updated, 1 up to date, 1 failed
 
 Prerequisites:
   - none; this command only reads and writes local files.
@@ -81,25 +92,121 @@ func (c *UpdateCmd) Run(g *Globals) error {
 		return fmt.Errorf("no pnbapps found under: %s", strings.Join(c.Paths, ", "))
 	}
 
-	var failures int
+	// All reported paths are relative to the enclosing git repository root.
+	rel := newRelPath()
+
+	type appResult struct {
+		dir     string
+		changed bool
+		details string
+		err     error
+	}
+	var results []appResult
+
 	for _, configPath := range targets {
-		if len(targets) > 1 {
-			_, _ = fmt.Fprintf(stdout, "Working on %s\n", filepath.Dir(configPath))
-		}
-		if err := c.updateApp(g, stdout, stderr, configPath); err != nil {
-			if len(targets) == 1 {
-				// Single pnbapp: surface the detailed error directly.
-				return err
-			}
-			_, _ = fmt.Fprintf(stderr, "ERROR: %s: %v\n", filepath.Dir(configPath), err)
-			failures++
-		}
+		dir := rel(filepath.Dir(configPath))
+		updated, details, err := c.updateApp(g, stdout, stderr, rel, configPath)
+		results = append(results, appResult{
+			dir:     dir,
+			changed: updated,
+			details: details,
+			err:     err,
+		})
 	}
 
-	if failures > 0 {
-		return fmt.Errorf("%d of %d app(s) failed to update", failures, len(targets))
+	if len(results) == 1 && results[0].err != nil {
+		// Single pnbapp: skip the table; the detailed error is returned
+		// directly and printed by the caller.
+		return results[0].err
+	}
+
+	// Print one aligned line per pnbapp.
+	width := 0
+	for _, r := range results {
+		if len(r.dir) > width {
+			width = len(r.dir)
+		}
+	}
+	var updated, unchanged, failed int
+	for _, r := range results {
+		if r.err != nil {
+			failed++
+			_, _ = fmt.Fprintf(stdout, "%-*s  %-6s  %v\n", width+2, r.dir, "FAILED", r.err)
+			continue
+		}
+		status := "ok"
+		details := r.details
+		if r.changed {
+			updated++
+		} else {
+			unchanged++
+			details = "up to date"
+		}
+		_, _ = fmt.Fprintf(stdout, "%-*s  %-6s  %s\n", width+2, r.dir, status, details)
+	}
+
+	if len(results) > 1 {
+		changedLabel := "updated"
+		if g.DryRun {
+			changedLabel = "would be updated"
+		}
+		_, _ = fmt.Fprintf(
+			stdout,
+			"\nSummary: %d app(s) — %d %s, %d up to date, %d failed\n",
+			len(results), updated, changedLabel, unchanged, failed,
+		)
+	}
+
+	if failed > 0 {
+		return fmt.Errorf("%d of %d app(s) failed to update", failed, len(results))
 	}
 	return nil
+}
+
+// newRelPath returns a function that renders paths relative to the enclosing
+// git repository root (the nearest ancestor containing a .git entry). Outside
+// a repository it falls back to paths relative to the current working
+// directory, or the absolute path when that would escape it.
+func newRelPath() func(string) string {
+	repoRoot := findRepoRoot(".")
+	base := repoRoot
+	if base == "" {
+		if cwd, err := os.Getwd(); err == nil {
+			base = cwd
+		}
+	}
+	return func(p string) string {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return p
+		}
+		if base != "" {
+			if r, err := filepath.Rel(base, abs); err == nil && !strings.HasPrefix(r, "..") {
+				return r
+			}
+		}
+		return abs
+	}
+}
+
+// findRepoRoot walks up from dir (inclusive) looking for a .git entry
+// (directory or file, the latter for worktrees/submodules). It returns the
+// repository root, or "" when none is found.
+func findRepoRoot(dir string) string {
+	d, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return d
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return ""
+		}
+		d = parent
+	}
 }
 
 // collectTargets resolves each positional path into the config.yaml file(s)
@@ -159,40 +266,55 @@ func (c *UpdateCmd) collectTargets() ([]string, error) {
 	return targets, nil
 }
 
-// updateApp updates a single pnbapp identified by its config.yaml path.
-func (c *UpdateCmd) updateApp(g *Globals, stdout, stderr io.Writer, configPath string) error {
+// updateApp updates a single pnbapp identified by its config.yaml path. It
+// reports the per-file outcome as details (e.g. "config.yaml updated") and
+// whether any file was changed. rel renders paths for user-facing messages.
+func (c *UpdateCmd) updateApp(
+	g *Globals,
+	stdout, stderr io.Writer,
+	rel func(string) string,
+	configPath string,
+) (bool, string, error) {
 	appDir := filepath.Dir(configPath)
+	relConfig := rel(configPath)
 
 	// Resolve the x-pnb-ref extension to locate the reference app.
 	cfg, err := app.ReadFile(configPath)
 	if err != nil {
-		return fmt.Errorf("failed to read %s: %w", configPath, err)
+		return false, "", fmt.Errorf("failed to read %s: %w", relConfig, err)
 	}
 	pnbRef, ok := app.PnbRef(cfg)
 	if !ok {
-		return fmt.Errorf("no x-pnb-ref found in %s; cannot resolve a reference app", configPath)
+		return false, "", fmt.Errorf(
+			"no x-pnb-ref found in %s; cannot resolve a reference app",
+			relConfig,
+		)
 	}
 
 	refDir := filepath.Join(c.Ref, pnbRef)
 	refInfo, err := os.Stat(refDir)
 	if err != nil || !refInfo.IsDir() {
-		return fmt.Errorf("reference app %q not found under --ref %q", pnbRef, c.Ref)
+		return false, "", fmt.Errorf(
+			"reference app %q not found under --ref %q",
+			pnbRef,
+			rel(c.Ref),
+		)
 	}
 
 	refConfigPath := filepath.Join(refDir, "config.yaml")
 	refConfigBytes, err := os.ReadFile(filepath.Clean(refConfigPath))
 	if err != nil {
-		return fmt.Errorf("failed to read reference config %s: %w", refConfigPath, err)
+		return false, "", fmt.Errorf("failed to read reference config %s: %w", refConfigPath, err)
 	}
 
 	localBytes, err := os.ReadFile(filepath.Clean(configPath))
 	if err != nil {
-		return fmt.Errorf("failed to read %s: %w", configPath, err)
+		return false, "", fmt.Errorf("failed to read %s: %w", relConfig, err)
 	}
 
 	merged, err := app.Merge(localBytes, refConfigBytes)
 	if err != nil {
-		return fmt.Errorf("failed to merge config.yaml: %w", err)
+		return false, "", fmt.Errorf("failed to merge config.yaml: %w", err)
 	}
 
 	// Validate the merged result before writing it, mirroring "pnbapp validate":
@@ -201,10 +323,10 @@ func (c *UpdateCmd) updateApp(g *Globals, stdout, stderr io.Writer, configPath s
 	// strictly decoded by app.ReadFile above.)
 	mergedCfg, err := app.Read(bytes.NewReader(merged))
 	if err != nil {
-		return fmt.Errorf("merged config.yaml failed validation: %w", err)
+		return false, "", fmt.Errorf("merged config.yaml failed validation: %w", err)
 	}
 	if err := mergedCfg.Validate(); err != nil {
-		return fmt.Errorf("merged config.yaml failed validation: %w", err)
+		return false, "", fmt.Errorf("merged config.yaml failed validation: %w", err)
 	}
 
 	configChanged := !app.YAMLEqual(localBytes, merged)
@@ -214,7 +336,7 @@ func (c *UpdateCmd) updateApp(g *Globals, stdout, stderr io.Writer, configPath s
 	refBasePath := filepath.Join(refDir, "values-base.yaml")
 	refBase, refBaseErr := os.ReadFile(filepath.Clean(refBasePath))
 	if refBaseErr != nil && !os.IsNotExist(refBaseErr) {
-		return fmt.Errorf("failed to read %s: %w", refBasePath, refBaseErr)
+		return false, "", fmt.Errorf("failed to read %s: %w", refBasePath, refBaseErr)
 	}
 	localBasePath := filepath.Join(appDir, "values-base.yaml")
 	var localBase []byte
@@ -224,14 +346,34 @@ func (c *UpdateCmd) updateApp(g *Globals, stdout, stderr io.Writer, configPath s
 	}
 	baseChanged := refBaseErr == nil && !bytes.Equal(localBase, refBase)
 
+	configDetail := "config.yaml unchanged"
+	if configChanged {
+		configDetail = "config.yaml updated"
+	}
+	baseDetail := "values-base.yaml unchanged"
+	switch {
+	case refBaseErr != nil:
+		baseDetail = "values-base.yaml skipped (not in reference)"
+	case baseChanged:
+		baseDetail = "values-base.yaml replaced"
+	}
+	if g.DryRun && configChanged {
+		configDetail = "config.yaml would be updated"
+	}
+	if g.DryRun && baseChanged {
+		baseDetail = "values-base.yaml would be replaced"
+	}
+
+	details := strings.Join([]string{configDetail, baseDetail}, ", ")
+
 	if g.DryRun {
 		if !configChanged && !baseChanged {
-			_, _ = fmt.Fprintln(stderr, "+ [Dryrun] No changes required.")
-			return nil
+			_, _ = fmt.Fprintf(stderr, "+ [Dryrun] %s: no changes required\n", rel(appDir))
+			return false, details, nil
 		}
 		if configChanged {
 			_, _ = fmt.Fprintf(
-				stderr, "+ [Dryrun] Would write merged config.yaml to %s:\n", configPath)
+				stderr, "+ [Dryrun] Would write merged config.yaml to %s:\n", relConfig)
 			_, _ = fmt.Fprintln(stderr, "---")
 			_, _ = stderr.Write(merged)
 		}
@@ -239,41 +381,27 @@ func (c *UpdateCmd) updateApp(g *Globals, stdout, stderr io.Writer, configPath s
 			_, _ = fmt.Fprintf(
 				stderr,
 				"\n+ [Dryrun] Would replace %s with %s:\n",
-				localBasePath,
+				rel(localBasePath),
 				refBasePath,
 			)
 			_, _ = fmt.Fprintln(stderr, "---")
 			_, _ = stderr.Write(refBase)
 		}
-		return nil
+		return configChanged || baseChanged, details, nil
 	}
 
 	if configChanged {
 		if err := writePreserveMode(configPath, merged); err != nil {
-			return fmt.Errorf("failed to write %s: %w", configPath, err)
+			return false, "", fmt.Errorf("failed to write %s: %w", relConfig, err)
 		}
-		_, _ = fmt.Fprintf(stdout, "Updated %s from reference %s\n", configPath, refConfigPath)
-	} else {
-		_, _ = fmt.Fprintf(stdout, "%s is already up to date\n", configPath)
 	}
-
-	switch {
-	case refBaseErr != nil:
-		_, _ = fmt.Fprintf(
-			stdout,
-			"Reference has no values-base.yaml; leaving %s unchanged\n",
-			localBasePath,
-		)
-	case baseChanged:
+	if refBaseErr == nil && baseChanged {
 		if err := writePreserveMode(localBasePath, refBase); err != nil {
-			return fmt.Errorf("failed to write %s: %w", localBasePath, err)
+			return false, "", fmt.Errorf("failed to write %s: %w", rel(localBasePath), err)
 		}
-		_, _ = fmt.Fprintf(stdout, "Replaced %s from reference %s\n", localBasePath, refBasePath)
-	default:
-		_, _ = fmt.Fprintf(stdout, "%s is already up to date\n", localBasePath)
 	}
 
-	return nil
+	return configChanged || baseChanged, details, nil
 }
 
 // writePreserveMode writes data to path, preserving the file mode of an

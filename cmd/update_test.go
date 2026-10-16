@@ -127,11 +127,12 @@ func TestUpdateCmdRun_Success(t *testing.T) {
 		t.Errorf("values-base.yaml = %q, want reference content", string(base))
 	}
 
-	if !strings.Contains(stdout.String(), "Updated") {
-		t.Errorf("stdout = %q, want config update message", stdout.String())
+	if !strings.Contains(stdout.String(), "ok") ||
+		!strings.Contains(stdout.String(), "config.yaml updated") {
+		t.Errorf("stdout = %q, want 'ok' status with config update", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "Replaced") {
-		t.Errorf("stdout = %q, want values-base replace message", stdout.String())
+	if !strings.Contains(stdout.String(), "values-base.yaml replaced") {
+		t.Errorf("stdout = %q, want values-base replace detail", stdout.String())
 	}
 	_ = originalConfig
 }
@@ -247,10 +248,10 @@ func TestUpdateCmdRun_NoChanges(t *testing.T) {
 	}
 
 	out := stdout.String()
-	if strings.Count(out, "already up to date") != 2 {
-		t.Errorf("stdout = %q, want two 'already up to date' lines", out)
+	if !strings.Contains(out, "ok") || !strings.Contains(out, "up to date") {
+		t.Errorf("stdout = %q, want single 'ok ... up to date' line", out)
 	}
-	if strings.Contains(out, "Replaced") || strings.Contains(out, "Updated ") {
+	if strings.Contains(out, "updated") || strings.Contains(out, "replaced") {
 		t.Errorf("stdout = %q, must not report writes for an unchanged app", out)
 	}
 }
@@ -264,7 +265,7 @@ func TestUpdateCmdRun_DryRunNoChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run() failed: %v", err)
 	}
-	if !strings.Contains(stderr.String(), "No changes required") {
+	if !strings.Contains(stderr.String(), "no changes required") {
 		t.Errorf("stderr = %q, want no-changes notice", stderr.String())
 	}
 }
@@ -392,8 +393,8 @@ func TestUpdateCmdRun_NoValuesBaseInReference(t *testing.T) {
 	if string(base) != "localBase: true\n" {
 		t.Errorf("values-base.yaml = %q, want local content untouched", string(base))
 	}
-	if !strings.Contains(stdout.String(), "unchanged") {
-		t.Errorf("stdout = %q, want unchanged notice", stdout.String())
+	if !strings.Contains(stdout.String(), "values-base.yaml skipped (not in reference)") {
+		t.Errorf("stdout = %q, want values-base skip notice", stdout.String())
 	}
 }
 
@@ -422,9 +423,10 @@ func TestUpdateCmdRun_MultipleApps(t *testing.T) {
 		}
 	}
 
-	// Multiple targets get a per-app header.
-	if strings.Count(stdout.String(), "Working on") != 2 {
-		t.Errorf("stdout = %q, want two 'Working on' headers", stdout.String())
+	// Multiple targets: one line per app plus a summary.
+	if strings.Count(stdout.String(), "ok") != 2 ||
+		!strings.Contains(stdout.String(), "Summary: 2 app(s)") {
+		t.Errorf("stdout = %q, want two status lines and a summary", stdout.String())
 	}
 }
 
@@ -495,9 +497,10 @@ func TestUpdateCmdRun_RecursiveSearch(t *testing.T) {
 		t.Errorf("recursive search descended into a pnbapp directory:\n%s", innerCfg)
 	}
 
-	// Two targets: per-app headers expected.
-	if strings.Count(stdout.String(), "Working on") != 2 {
-		t.Errorf("stdout = %q, want two 'Working on' headers", stdout.String())
+	// Two targets: one status line per app plus a summary.
+	if strings.Count(stdout.String(), "ok") != 2 ||
+		!strings.Contains(stdout.String(), "Summary: 2 app(s)") {
+		t.Errorf("stdout = %q, want two status lines and a summary", stdout.String())
 	}
 }
 
@@ -525,8 +528,8 @@ func TestUpdateCmdRun_MultipleAppsOneFails(t *testing.T) {
 	if !strings.Contains(err.Error(), "1 of 2 app(s) failed") {
 		t.Errorf("error = %q, want failure summary", err.Error())
 	}
-	if !strings.Contains(stderr.String(), "ERROR:") {
-		t.Errorf("stderr = %q, want per-app ERROR line", stderr.String())
+	if !strings.Contains(stdout.String(), "FAILED") {
+		t.Errorf("stdout = %q, want FAILED status line for the bad app", stdout.String())
 	}
 
 	// The healthy app must still have been updated.

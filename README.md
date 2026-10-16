@@ -280,11 +280,21 @@ must be a directory containing the upstream copy of the app.
 
 Multiple pnbapps are processed independently: an error in one (e.g. an invalid merged `config.yaml`) is reported and the remaining pnbapps are still processed, but the command exits non-zero if any pnbapp fails. Single-pnbapp invocations fail immediately with the detailed error.
 
+Output is one aligned line per pnbapp, with paths relative to the enclosing git repository root (falling back to the current directory outside a repository), followed by a summary line when more than one pnbapp is processed. Example:
+
+```text
+apps/cluster1/argocd      ok      up to date
+apps/cluster1/prometheus  ok      config.yaml updated, values-base.yaml replaced
+apps/cluster1/legacy      FAILED  no x-pnb-ref found in config.yaml
+
+Summary: 3 app(s) — 1 updated, 1 up to date, 1 failed
+```
+
 Two files are updated:
 - **`config.yaml`** — deep-merged with `<ref>/<x-pnb-ref>/config.yaml`; on any conflict the reference value takes priority. The merged result is validated (the same checks as `pnbapp validate`) before it is written; if it fails validation nothing is written.
 - **`values-base.yaml`** — replaced with the reference copy when the reference app has one; if the reference app does not, the local copy is left untouched.
 
-Only files that actually differ are written; each file is reported individually as updated, replaced, or already up to date.
+Only files that actually differ are written; per-file outcomes (`updated`, `replaced`, `unchanged`, or `skipped (not in reference)` for `values-base.yaml`) appear in the per-app status line.
 
 #### Examples:
 
