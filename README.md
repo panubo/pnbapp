@@ -134,7 +134,8 @@ Perform a helm template on a pnbapp directory in the current working tree and a 
 - **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled).
 - **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
 
-TODO: add helm-diff diff output format
+The output format of both `--diff-mode` options is documented in [Diff output format](#diff-output-format) under `pnbapp diff dir`.
+
 TODO: support diffing raw Kubernetes manifest files as well as helm templates in both the diff commands (so we can helmdiff large kubernetes manifests in a similar way to how we diff helm charts/releases)
 TODO: consider adding a `--[no-]show-secrets` option to the diff commands
 TODO: consider how to mask secrets in non-helmdiff diff modes
@@ -148,6 +149,64 @@ Performs a helm template on two pnbapp directories and diffs the manifests.
 - **`--image-tag`**: Docker image tag to inject.
 - **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled).
 - **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
+
+#### Diff output format
+
+**`--diff-mode helm-diff`** (default) uses pnbapp's built-in helm-diff engine and prints one section per changed resource. Each section starts with a header line of the form:
+
+```
+<namespace>, <name>, <Kind> (<apiGroup>) has changed:
+```
+
+where the message is `has changed:` (yellow), `has been added:` (green), or `has been removed:` (red) when printed to a terminal. The body is the resource's YAML with unified-diff-style prefixes — lines removed relative to the base start with `-` (red), lines present only in the new version start with `+` (green), and all unchanged lines are shown as-is for context. Example:
+
+```console
+default, web, Deployment (apps) has changed:
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: web
+    namespace: default
+  spec:
+-   replicas: 2
++   replicas: 3
+    template:
+      spec:
+        containers:
+        - env:
+-         - name: GREETING
+-           value: hello
++         - name: FAREWELL
++           value: goodbye
+-         image: panubo/web:1.0.0
++         image: panubo/web:2.0.0
+          name: web
+
+default, web-config, ConfigMap (v1) has been removed:
+- apiVersion: v1
+- data:
+-   a: "1"
+- kind: ConfigMap
+- metadata:
+-   name: web-config
+-   namespace: default
+
+default, web-svc, Service (v1) has been added:
++ apiVersion: v1
++ kind: Service
++ metadata:
++   name: web-svc
++   namespace: default
++ spec:
++   ports:
++   - port: 8080
+```
+
+Secret values are always redacted in helm-diff output (e.g. `password: '-------- # (11 bytes)'`).
+
+If the two rendered outputs are identical, nothing is printed.
+
+**`--diff-mode diff`** shells out to `diff -u --color` on the two full rendered outputs, so you get a plain unified diff of the entire manifest files (with hunk headers) instead of per-resource sections.
 
 ### `pnbapp install`
 
