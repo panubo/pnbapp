@@ -274,7 +274,8 @@ Updates a pnbapp from a reference source. The reference app is located via the
 must be a directory containing the upstream copy of the app.
 
 #### Command Flags:
-- **`--ref`**: **Required**. Path to the reference source (e.g. a checked-out `reference-kubernetes` repository).
+- **`--ref`**: **Required**. Reference source: either a local path to a checked-out reference repository (e.g. `reference-kubernetes`), or a git repository URL (`git@`, `git://`, `ssh://`, `http://`, `https://`). A git URL is cloned into the reference cache (`~/.cache/pnbapp/<repo>` by default) and that checkout is used as the reference source; an existing cached clone is reused and refreshed (`git fetch` + `git pull --ff-only`) instead of re-cloned. Git authentication uses the host's credentials (SSH keys, credential helpers, ...).
+- **`--ref-cache`**: Cache directory for git reference sources. Defaults to the OS user cache directory (e.g. `~/.cache/pnbapp`). Can also be set via the `PNBAPP_REF_CACHE` environment variable.
 - **`<path>`** (positional): Path to a pnbapp directory to update, or its `config.yaml` file. Multiple paths may be given.
 - **`-r`** / **`--recursive`**: Treat each `<path>` as a search root and update every pnbapp found beneath it. The search stops descending once a directory containing a `config.yaml` is found, so pnbapp-internal subdirectories (e.g. `extras/`) are never scanned.
 
@@ -318,6 +319,11 @@ pnbapp update -r apps/cluster1 apps/cluster2 --ref ~/panubo/reference-kubernetes
 
 # Preview the merged config.yaml without writing anything
 pnbapp update . --dryrun --ref ~/panubo/reference-kubernetes
+
+# Use a git repository as the reference source; it is cloned into
+# ~/.cache/pnbapp/reference-kubernetes (or --ref-cache) and refreshed on
+# subsequent runs
+pnbapp update -r apps --ref git@github.com:panubo/reference-kubernetes.git
 ```
 
 ### `pnbapp config` (NOT YET IMPLEMENTED)
