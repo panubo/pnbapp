@@ -33,7 +33,20 @@ func main() {
 	// Register completion handlers
 	kongcompletion.Register(parser)
 
-	ctx, err := parser.Parse(os.Args[1:])
+	// kong v1.16 does not treat -- as end-of-flags, so split the command line
+	// on the first -- and pass the remainder to commands that support it.
+	args := os.Args[1:]
+	passthrough := []string{}
+	for i, arg := range args {
+		if arg == "--" {
+			passthrough = args[i+1:]
+			args = args[:i]
+			break
+		}
+	}
+	cli.Passthrough = passthrough
+
+	ctx, err := parser.Parse(args)
 	if err != nil {
 		parser.FatalIfErrorf(err)
 	}

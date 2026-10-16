@@ -43,6 +43,7 @@ type TemplateCmd struct {
 	Kubeconform  bool     `                   default:"true" help:"Validate YAML output with kubeconform."                                                                                                                                                                          name:"kubeconform" negatable:""`
 	SopsRequired bool     `                                                                                                                                                                                                                                                                                         kong:"-"`
 	Filter       []string `                                  help:"Filter rendered manifests (repeatable: comma-separated constraints within one flag are AND, multiple flags are OR). Constraints: kind=<value>, name=<value>, label:<key>[=<value>], annotation:<key>[=<value>]." name:"filter"                            sep:"none"`
+	Rest         []string `arg:"" optional:""                help:"Chart path when using 'chart' mode. Do not use in pnbapp mode. Additional arguments after the chart path must follow the -- separator."                                                                          name:"args"`
 }
 
 // Help provides the long-form manual displayed on "pnbapp template --help".
@@ -81,7 +82,17 @@ Examples:
   pnbapp template examples/argocd --filter kind=deployment --filter kind=service
 
   # Render only Service manifests and apply them directly
-  pnbapp template examples/argocd --filter kind=service | kubectl apply -f -`
+  pnbapp template examples/argocd --filter kind=service | kubectl apply -f -
+
+Chart mode (for chart development, no pnbapp config required):
+  # Render a raw Helm chart with pnbapp's colour, filtering, and kubeconform
+  pnbapp template chart ./mychart
+
+  # Pass extra helm arguments after --
+  pnbapp template chart ./mychart -- -f values-prod.yaml --set image.tag=dev
+
+  # Combine with pnbapp flags
+  pnbapp template chart ./mychart --filter kind=deployment -- -n dev`
 }
 
 // AfterApply processes flags after they have been parsed.
@@ -106,6 +117,19 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	stderr := g.Stderr
 	if stderr == nil {
 		stderr = os.Stderr
+	}
+
+	// Chart mode: "pnbapp template chart PATH -- [HELM ARGS...]"
+	if c.Path == "chart" {
+		return c.runChartMode(g)
+	}
+
+	// Pnbapp mode: reject stray positional arguments.
+	if len(c.Rest) > 0 {
+		return fmt.Errorf(
+			"unexpected argument(s): %s. For the 'template chart' subcommand, use: pnbapp template chart PATH [-- HELM ARGS...]",
+			strings.Join(c.Rest, " "),
+		)
 	}
 
 	// Verify target directory exists
@@ -350,64 +374,18 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		return nil
 	}
 
-	// Run helm template streaming stdout/stderr
-	colorEnabled := c.isColorEnabled(stdout)
-	bufferNeeded := colorEnabled || c.Kubeconform || len(filterGroups) > 0
+	colorEnabled := isColorEnabled(c.Colour, stdout)
 
-	templateOut := stdout
-	var buf bytes.Buffer
-	if bufferNeeded {
-		templateOut = &buf
-	}
-
-	err = sys.Runner.RunStream(ctx, templateOut, stderr, nil, "helm", args...)
-	if err != nil {
-		if bufferNeeded {
-			if colorEnabled {
-				if colErr := colorizeYAML(stdout, buf.String()); colErr != nil {
-					_, _ = io.WriteString(stdout, buf.String())
-				}
-			} else {
-				_, _ = io.WriteString(stdout, buf.String())
-			}
-		}
-		return fmt.Errorf("helm template execution failed: %w", err)
-	}
-
-	// Apply manifest filtering (if any) before validation and output so that
-	// kubeconform validates, and stdout carries, exactly the filtered stream.
-	manifestBytes := buf.Bytes()
-	if len(filterGroups) > 0 {
-		filtered, fErr := filter.FilterYAML(manifestBytes, filterGroups)
-		if fErr != nil {
-			return fmt.Errorf("failed to filter manifests: %w", fErr)
-		}
-		manifestBytes = filtered
-	}
-
-	var kubeconformOutput string
-	var kubeconformErr error
-	if c.Kubeconform {
-		kubeconformOutput, kubeconformErr = runKubeconform(ctx, g.KubeVersion, manifestBytes)
-	}
-
-	if bufferNeeded {
-		if colorEnabled {
-			err = colorizeYAML(stdout, string(manifestBytes))
-			if err != nil {
-				return fmt.Errorf("failed to colorize output: %w", err)
-			}
-		} else {
-			_, err = stdout.Write(manifestBytes)
-			if err != nil {
-				return err
-			}
-		}
-	}
-
-	if kubeconformOutput != "" {
-		_, _ = io.WriteString(stderr, kubeconformOutput)
-	}
+	err = executeAndProcessTemplate(
+		ctx,
+		stdout,
+		stderr,
+		args,
+		filterGroups,
+		c.Kubeconform,
+		g.KubeVersion,
+		colorEnabled,
+	)
 
 	// Final sops required determination
 	// We only scan the extrasDir if it is enabled and sops is disabled, because post-renderer runs are isolated and cannot pass information back directly to the parent process.
@@ -416,14 +394,14 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	}
 	c.SopsRequired = sopsRequired
 
-	if kubeconformErr != nil {
+	if err != nil {
 		if sopsRequired {
 			_, _ = fmt.Fprintln(
 				stderr,
 				"WARNING: SOPS decryption was required but SOPS is disabled.",
 			)
 		}
-		return fmt.Errorf("kubeconform validation failed: %w", kubeconformErr)
+		return err
 	}
 
 	if sopsRequired {
@@ -579,10 +557,11 @@ var isTerminal = func(w io.Writer) bool {
 	return false
 }
 
-func (c *TemplateCmd) isColorEnabled(stdout io.Writer) bool {
+// isColorEnabled determines if color output should be enabled.
+func isColorEnabled(colour *bool, stdout io.Writer) bool {
 	// 1. Explicit override flag
-	if c.Colour != nil {
-		return *c.Colour
+	if colour != nil {
+		return *colour
 	}
 
 	// 2. Check if the writer is a terminal (if not, e.g. attached to a pipe, disable color)
@@ -599,6 +578,76 @@ func (c *TemplateCmd) isColorEnabled(stdout io.Writer) bool {
 	}
 
 	return true
+}
+
+// executeAndProcessTemplate runs helm template and handles post-processing.
+func executeAndProcessTemplate(
+	ctx context.Context,
+	stdout, stderr io.Writer,
+	helmArgs []string,
+	filterGroups [][]filter.Constraint,
+	kubeconformEnabled bool,
+	kubeVersion string,
+	colorEnabled bool,
+) error {
+	bufferNeeded := colorEnabled || kubeconformEnabled || len(filterGroups) > 0
+
+	templateOut := stdout
+	var buf bytes.Buffer
+	if bufferNeeded {
+		templateOut = &buf
+	}
+
+	err := sys.Runner.RunStream(ctx, templateOut, stderr, nil, "helm", helmArgs...)
+	if err != nil {
+		if bufferNeeded {
+			if colorEnabled {
+				if colErr := colorizeYAML(stdout, buf.String()); colErr != nil {
+					_, _ = io.WriteString(stdout, buf.String())
+				}
+			} else {
+				_, _ = io.WriteString(stdout, buf.String())
+			}
+		}
+		return fmt.Errorf("helm template execution failed: %w", err)
+	}
+
+	manifestBytes := buf.Bytes()
+	if len(filterGroups) > 0 {
+		filtered, fErr := filter.FilterYAML(manifestBytes, filterGroups)
+		if fErr != nil {
+			return fmt.Errorf("failed to filter manifests: %w", fErr)
+		}
+		manifestBytes = filtered
+	}
+
+	var kubeconformOutput string
+	var kubeconformErr error
+	if kubeconformEnabled {
+		kubeconformOutput, kubeconformErr = runKubeconform(ctx, kubeVersion, manifestBytes)
+	}
+
+	if bufferNeeded {
+		if colorEnabled {
+			if err := colorizeYAML(stdout, string(manifestBytes)); err != nil {
+				return fmt.Errorf("failed to colorize output: %w", err)
+			}
+		} else {
+			if _, err := stdout.Write(manifestBytes); err != nil {
+				return err
+			}
+		}
+	}
+
+	if kubeconformOutput != "" {
+		_, _ = io.WriteString(stderr, kubeconformOutput)
+	}
+
+	if kubeconformErr != nil {
+		return fmt.Errorf("kubeconform validation failed: %w", kubeconformErr)
+	}
+
+	return nil
 }
 
 func colorizeYAML(w io.Writer, code string) error {

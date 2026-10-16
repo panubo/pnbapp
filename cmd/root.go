@@ -8,13 +8,17 @@ import (
 
 // Globals holds options that apply across all subcommands.
 type Globals struct {
-	DryRun      bool      `name:"dryrun"       help:"Show what would be done without actually doing it."`
-	Verbose     bool      `name:"verbose"      help:"Enable verbose output."                             short:"v"`
-	KubeVersion string    `name:"kube-version" help:"Target Kubernetes version (default: 1.34)."                   default:"1.34" env:"TARGET_K8S_VERSION"`
-	Sops        bool      `name:"sops"         help:"Enable SOPS decryption of secrets (default: true)."           default:"true" env:"SOPS"               negatable:""`
-	Stdin       io.Reader `                                                                                                                                             kong:"-"`
-	Stdout      io.Writer `                                                                                                                                             kong:"-"`
-	Stderr      io.Writer `                                                                                                                                             kong:"-"`
+	DryRun      bool   `name:"dryrun"       help:"Show what would be done without actually doing it."`
+	Verbose     bool   `name:"verbose"      help:"Enable verbose output."                             short:"v"`
+	KubeVersion string `name:"kube-version" help:"Target Kubernetes version (default: 1.34)."                   default:"1.34" env:"TARGET_K8S_VERSION"`
+	Sops        bool   `name:"sops"         help:"Enable SOPS decryption of secrets (default: true)."           default:"true" env:"SOPS"               negatable:""`
+	// Passthrough holds the raw arguments after a -- separator on the command
+	// line (e.g. the extra helm args of "template chart"). kong v1.16 does not
+	// treat -- as end-of-flags, so main splits them off before parsing.
+	Passthrough []string  `kong:"-"`
+	Stdin       io.Reader `kong:"-"`
+	Stdout      io.Writer `kong:"-"`
+	Stderr      io.Writer `kong:"-"`
 }
 
 // CLI represents the command-line interface.

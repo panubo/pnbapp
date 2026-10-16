@@ -98,6 +98,32 @@ The filtered stream remains plain YAML on stdout, so it can be piped directly, e
 pnbapp template examples/argocd --filter kind=service | kubectl apply -f -
 ```
 
+#### Chart Mode (chart development, no pnbapp config required)
+
+```bash
+pnbapp template chart PATH -- [HELM ARGS...]
+```
+
+Runs a plain `helm template` against a raw chart path — no `config.yaml`/`config.sh` needed. Intended for developing charts while keeping pnbapp's colourized output, `--filter` manifest filtering, and `--kubeconform` validation. The release name defaults to the chart directory's base name.
+
+- **`PATH`** must be a directory containing a `Chart.yaml`.
+- **Additional helm arguments must follow the `--` separator** (the `--` is mandatory whenever extra helm args are given). They are appended after pnbapp's defaults, so they can override them (e.g. `--namespace`, `--set`, `-f`, `--name`).
+- All pnbapp flags (`--[no-]colour`, `--[no-]kubeconform`, `--filter`, `--debug`) work as usual and belong **before** the `--`.
+- stdout carries only the rendered manifests; all diagnostics go to stderr — pipe-safe: `pnbapp template chart ./mychart -- -n dev | kubectl apply -f -`.
+
+```bash
+# Render a raw chart with colour + kubeconform validation (defaults)
+pnbapp template chart ./mychart
+
+# Pass extra helm args after --
+pnbapp template chart ./mychart -- -f values-prod.yaml --set image.tag=dev
+
+# Combine pnbapp flags (before --) with helm args (after --)
+pnbapp template chart ./mychart --filter kind=deployment -- -n dev
+```
+
+> Note: a pnbapp directory literally named `chart` is ambiguous — refer to it as `./chart` instead.
+
 ### `pnbapp diff git`
 
 Perform a helm template on a pnbapp directory in the current working tree and a helm template on another git branch and diffs the manifests.
