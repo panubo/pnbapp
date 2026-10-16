@@ -171,3 +171,30 @@ error messages.
   sharing a registry.
 - Multiple source dirs / `--exclude` patterns on push.
 - Native Go OCI client (oras-go / go-containerregistry) to drop the oras system dep.
+
+### 3. `pnbapp app` command group (NOT IMPLEMENTED — design placeholder)
+
+A new top-level group, `pnbapp app <subcommand> <path>`, bundles commands that operate on
+the `config.yaml` of a pnbapp. Each subcommand takes the path to the target pnbapp
+directory, e.g.:
+
+```bash
+pnbapp app autosync disable apps/mycluster/myapps/myapp
+```
+
+Planned subcommands:
+- `pnbapp app autosync <enable|disable> PATH` — adds or removes `autosync: false` from the
+  target pnbapp's `config.yaml` (replaces the earlier standalone `pnbapp autosync` idea).
+
+TODO: Consider moving `pnbapp validate` under this group as well, since it also operates on a
+single pnbapp's `config.yaml` — i.e. `pnbapp app validate PATH`. Any future single-app commands
+that inspect or mutate `config.yaml` should land under this group.
+
+### 4. `pnbapp config` (NOT IMPLEMENTED — design placeholder)
+
+A new `pnbapp config` subcommand to modify the local (per-user) configuration of pnbapp —
+tool-level settings that are separate from any pnbapp's `config.yaml`.
+
+Motivation: when `pnbapp update` is implemented it will need a reference source to compare
+pnbapps against; that reference source will live in this local config and be configured via
+`pnbapp config`.

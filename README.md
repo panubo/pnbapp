@@ -139,9 +139,15 @@ Performs a `helm upgrade --install` on a pnbapp directory (supporting both legac
 
 Validates a pnbapp config.yaml against the json schema.
 
-### `pnbapp autosync enabled|disabled` (NOT YET IMPLEMENTED)
+### `pnbapp app` (NOT YET IMPLEMENTED)
 
-Adds or removes `autosync: false` from a pnbapp
+Commands that operate on the `config.yaml` of a pnbapp. Each subcommand takes the path to the target pnbapp directory:
+
+```bash
+pnbapp app autosync disable apps/mycluster/myapps/myapp
+```
+
+- **`autosync`**: Adds or removes `autosync: false` from the target pnbapp's `config.yaml`.
 
 ### `pnbapp migrate` (LEGACY)
 
@@ -178,7 +184,11 @@ Converts a legacy `config.sh` file into a modern, declarative `config.yaml` file
 
 ### `pnbapp update` (NOT YET IMPLEMENTED)
 
-Compares pnbapps with a reference source and updates the config.yaml and any X-base.yaml files.
+Compares pnbapps with a reference source and updates the config.yaml and any X-base.yaml files. The reference source is read from the pnbapp local config (see `pnbapp config` below).
+
+### `pnbapp config` (NOT YET IMPLEMENTED)
+
+Modifies the local (per-user) configuration of pnbapp — tool-level settings that are separate from any pnbapp's `config.yaml`. For example, when `pnbapp update` is implemented it will need a reference source; that setting will live in this local config and be configured via `pnbapp config`.
 
 ### `pnbapp bundle`
 
