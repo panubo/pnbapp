@@ -69,7 +69,7 @@ Config file (.pnbapp-bundle.yaml):
   pull:
     destDir: /opt/pnbapps/bundle
     versionFile: /opt/pnbapps/bundle-version.txt
-    watchInterval: 10s` +
+    watchInterval: 60s` +
 		`
 
 Examples:
@@ -107,7 +107,7 @@ type BundleWatchCmd struct {
 	ConfigPath  string `help:"Path to the bundle config file (defaults to ./.pnbapp-bundle.yaml)."             name:"config"`
 	Dest        string `help:"Destination directory for the bundle manifests (overrides config pull.destDir)." name:"dest"`
 	VersionFile string `help:"File to write the pulled bundle version to (overrides config pull.versionFile)." name:"version-file"`
-	Interval    string `help:"Poll interval (overrides config pull.watchInterval, default 10s)."               name:"interval"`
+	Interval    string `help:"Poll interval (overrides config pull.watchInterval, default 60s)."               name:"interval"`
 }
 
 // BundleInfoCmd implements the "bundle info" subcommand.
@@ -343,7 +343,7 @@ func (c *BundleWatchCmd) Run(g *Globals) error {
 		interval = cfg.Pull.WatchInterval
 	}
 	if interval == "" {
-		interval = "10s"
+		interval = "60s"
 	}
 	d, err := time.ParseDuration(interval)
 	if err != nil {

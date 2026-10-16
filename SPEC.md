@@ -46,7 +46,7 @@ encryption:                      # omit the whole block => unencrypted bundle
 pull:                            # optional; CLI flags override these
   destDir: /var/lib/rancher/k3s/server/manifests
   versionFile: /etc/appliance-conf/version
-  watchInterval: 10s
+  watchInterval: 60s
 ```
 
 - `push` reads `<source-dir>/.pnbapp-bundle.yaml`; `pull`/`watch`/`info` read `.pnbapp-bundle.yaml`
@@ -119,7 +119,7 @@ pnbapp bundle info   [--config PATH] [path]
 Pull once at start unless the version file already records the latest tag (skip the initial
 pull so restarting on a current appliance does not re-unbundle; failures logged to stderr,
 not fatal), then loop: sleep `interval` (config `pull.watchInterval` or `--interval`,
-default 10s), re-resolve latest tag, pull if newer than the recorded version. Individual
+default 60s), re-resolve latest tag, pull if newer than the recorded version. Individual
 pull failures are logged and retried next interval (matches bash `|| true` semantics).
 
 #### Info

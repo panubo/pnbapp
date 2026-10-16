@@ -223,7 +223,7 @@ Pulls once at startup unless the version file already records the latest publish
 - **`--config`**: Path to the bundle config file (defaults to `./.pnbapp-bundle.yaml`).
 - **`--dest`**: Destination directory for the manifests (overrides `pull.destDir`).
 - **`--version-file`**: File to write the pulled version to (overrides `pull.versionFile`).
-- **`--interval`**: Poll interval, e.g. `10s` (overrides `pull.watchInterval`, default `10s`).
+- **`--interval`**: Poll interval, e.g. `10s` (overrides `pull.watchInterval`, default `60s`).
 
 ### `pnbapp bundle info [<path>]`
 
@@ -453,7 +453,7 @@ encryption:
 pull:
   destDir: /var/lib/rancher/k3s/server/manifests
   versionFile: /etc/appliance-conf/version
-  watchInterval: 10s
+  watchInterval: 60s
 ```
 
 Notes:
