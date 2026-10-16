@@ -278,7 +278,7 @@ must be a directory containing the upstream copy of the app.
 - **`<path>`** (positional): Path to the pnbapp directory to update, or its `config.yaml` file.
 
 Two files are updated:
-- **`config.yaml`** — deep-merged with `<ref>/<x-pnb-ref>/config.yaml`; on any conflict the reference value takes priority.
+- **`config.yaml`** — deep-merged with `<ref>/<x-pnb-ref>/config.yaml`; on any conflict the reference value takes priority. The merged result is validated (the same checks as `pnbapp validate`) before it is written; if it fails validation nothing is written.
 - **`values-base.yaml`** — replaced with the reference copy when the reference app has one; if the reference app does not, the local copy is left untouched.
 
 Only files that actually differ are written; each file is reported individually as updated, replaced, or already up to date.

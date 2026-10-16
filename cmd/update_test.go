@@ -303,6 +303,65 @@ func TestUpdateCmdRun_MissingAppPath(t *testing.T) {
 	}
 }
 
+func TestUpdateCmdRun_MergedConfigInvalidUnknownField(t *testing.T) {
+	appDir, refRoot, originalConfig := newUpdateEnv(t)
+
+	// Add an unknown top-level field to the reference config; the merge result
+	// must fail strict validation and nothing may be written.
+	refCfgPath := filepath.Join(refRoot, "apps", "argocd", "config.yaml")
+	refCfg, err := os.ReadFile(
+		// #nosec G304 -- test fixture inside t.TempDir
+		refCfgPath)
+	if err != nil {
+		t.Fatalf("failed to read reference config: %v", err)
+	}
+	// #nosec G703 -- test fixture path inside t.TempDir
+	if err := os.WriteFile(
+		refCfgPath,
+		append(refCfg, []byte("bogusField: true\n")...),
+		0o600, // #nosec G306 -- test fixture file
+	); err != nil {
+		t.Fatalf("failed to write reference config: %v", err)
+	}
+
+	err = (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+		&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "failed validation") {
+		t.Errorf("expected merged config validation error, got: %v", err)
+	}
+
+	// The local app must be completely untouched.
+	// #nosec G304 -- test fixture inside t.TempDir
+	localCfg, err := os.ReadFile(filepath.Join(appDir, "config.yaml"))
+	if err != nil {
+		t.Fatalf("failed to read local config: %v", err)
+	}
+	if string(localCfg) != originalConfig {
+		t.Error("invalid merged config must not be written to the local app")
+	}
+	if _, err := os.Stat(filepath.Join(appDir, "values-base.yaml")); !os.IsNotExist(err) {
+		t.Error("invalid merged config must not trigger other file updates")
+	}
+}
+
+func TestUpdateCmdRun_MergedConfigMissingChart(t *testing.T) {
+	appDir, refRoot, _ := newUpdateEnv(t)
+
+	// A reference that empties the required 'chart' field: the reference wins
+	// the merge, so the merged config must fail the 'chart' requirement.
+	refCfgPath := filepath.Join(refRoot, "apps", "argocd", "config.yaml")
+	// #nosec G306 -- test fixture file inside t.TempDir
+	if err := os.WriteFile(refCfgPath, []byte("chart: \"\"\n"), 0o600); err != nil {
+		t.Fatalf("failed to write reference config: %v", err)
+	}
+
+	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+		&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "failed validation") {
+		t.Errorf("expected merged config validation error, got: %v", err)
+	}
+}
+
 func TestUpdateCmdRun_NoValuesBaseInReference(t *testing.T) {
 	appDir, refRoot, _ := newUpdateEnv(t)
 

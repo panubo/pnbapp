@@ -24,7 +24,9 @@ func (c *UpdateCmd) Help() string {
 
   Two files are updated:
     1. config.yaml — deep-merged with <ref>/<x-pnb-ref>/config.yaml; on any
-       conflict the reference value takes priority.
+       conflict the reference value takes priority. The merged result is
+       validated (same checks as "pnbapp validate") before it is written;
+       if it fails validation nothing is written.
     2. values-base.yaml — replaced with the reference copy when the reference
        app has one; if the reference app does not have a values-base.yaml the
        local copy is left untouched.
@@ -98,6 +100,18 @@ func (c *UpdateCmd) Run(g *Globals) error {
 	merged, err := app.Merge(localBytes, refConfigBytes)
 	if err != nil {
 		return fmt.Errorf("failed to merge config.yaml: %w", err)
+	}
+
+	// Validate the merged result before writing it, mirroring "pnbapp validate":
+	// strict decoding (unknown fields and non x- extensions are rejected) plus
+	// semantic checks (e.g. required 'chart' key). (The local config was already
+	// strictly decoded by app.ReadFile above.)
+	mergedCfg, err := app.Read(bytes.NewReader(merged))
+	if err != nil {
+		return fmt.Errorf("merged config.yaml failed validation: %w", err)
+	}
+	if err := mergedCfg.Validate(); err != nil {
+		return fmt.Errorf("merged config.yaml failed validation: %w", err)
 	}
 
 	configChanged := !app.YAMLEqual(localBytes, merged)
