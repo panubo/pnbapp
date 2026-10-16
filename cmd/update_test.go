@@ -1,0 +1,337 @@
+package cmd
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// newUpdateEnv creates a reference source and a local pnbapp in a temp dir.
+// It returns the local app dir, the reference root dir, and the local
+// config.yaml content.
+func newUpdateEnv(t *testing.T) (string, string, string) {
+	t.Helper()
+
+	root := t.TempDir()
+	appDir := filepath.Join(root, "apps", "argocd")
+	refDir := filepath.Join(root, "reference-kubernetes", "apps", "argocd")
+	if err := os.MkdirAll(appDir, 0o700); err != nil {
+		t.Fatalf("failed to create app dir: %v", err)
+	}
+	if err := os.MkdirAll(refDir, 0o700); err != nil {
+		t.Fatalf("failed to create reference dir: %v", err)
+	}
+
+	localConfig := `x-pnb-ref: apps/argocd
+chart: argocd
+destNamespace: local-ns
+labels:
+  team: local-team
+`
+	refConfig := `chart: argocd
+releaseName: ref-release
+labels:
+  team: ref-team
+`
+	// #nosec G306 -- test fixture file inside t.TempDir
+	if err := os.WriteFile(
+		filepath.Join(appDir, "config.yaml"),
+		[]byte(localConfig),
+		0o600,
+	); err != nil {
+		t.Fatalf("failed to write local config: %v", err)
+	}
+	// #nosec G306 -- test fixture file inside t.TempDir
+	if err := os.WriteFile(
+		filepath.Join(refDir, "config.yaml"),
+		[]byte(refConfig),
+		0o600,
+	); err != nil {
+		t.Fatalf("failed to write reference config: %v", err)
+	}
+	// #nosec G306 -- test fixture file inside t.TempDir
+	if err := os.WriteFile(
+		filepath.Join(refDir, "values-base.yaml"),
+		[]byte("refBase: true\n"),
+		0o600,
+	); err != nil {
+		t.Fatalf("failed to write reference values-base: %v", err)
+	}
+
+	return appDir, filepath.Join(root, "reference-kubernetes"), localConfig
+}
+
+func TestUpdateCmdHelp(t *testing.T) {
+	help := (&UpdateCmd{}).Help()
+	if help == "" {
+		t.Fatal("expected non-empty help text")
+	}
+	for _, want := range []string{
+		"Description:",
+		"Prerequisites:",
+		"Examples:",
+		"x-pnb-ref",
+		"--ref",
+		"values-base.yaml",
+		"pnbapp update",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help text missing %q", want)
+		}
+	}
+}
+
+func TestUpdateCmdRun_Success(t *testing.T) {
+	appDir, refRoot, originalConfig := newUpdateEnv(t)
+
+	var stdout strings.Builder
+	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("Run() failed: %v", err)
+	}
+
+	// #nosec G304 -- test fixture inside t.TempDir
+	merged, err := os.ReadFile(filepath.Join(appDir, "config.yaml"))
+	if err != nil {
+		t.Fatalf("failed to read updated config.yaml: %v", err)
+	}
+	mergedStr := string(merged)
+
+	// Reference takes priority on conflicts.
+	if !strings.Contains(mergedStr, "releaseName: ref-release") {
+		t.Errorf("merged config missing reference releaseName:\n%s", mergedStr)
+	}
+	// Local-only keys are preserved.
+	if !strings.Contains(mergedStr, "destNamespace: local-ns") {
+		t.Errorf("merged config missing local-only destNamespace:\n%s", mergedStr)
+	}
+	if !strings.Contains(mergedStr, "team: ref-team") {
+		t.Errorf("merged config should carry reference label value:\n%s", mergedStr)
+	}
+	if !strings.Contains(mergedStr, "x-pnb-ref: apps/argocd") {
+		t.Errorf("merged config lost x-pnb-ref:\n%s", mergedStr)
+	}
+
+	// values-base.yaml was replaced with the reference copy.
+	// #nosec G304 -- test fixture inside t.TempDir
+	base, err := os.ReadFile(filepath.Join(appDir, "values-base.yaml"))
+	if err != nil {
+		t.Fatalf("failed to read updated values-base.yaml: %v", err)
+	}
+	if string(base) != "refBase: true\n" {
+		t.Errorf("values-base.yaml = %q, want reference content", string(base))
+	}
+
+	if !strings.Contains(stdout.String(), "Updated") {
+		t.Errorf("stdout = %q, want config update message", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "Replaced") {
+		t.Errorf("stdout = %q, want values-base replace message", stdout.String())
+	}
+	_ = originalConfig
+}
+
+func TestUpdateCmdRun_DryRun(t *testing.T) {
+	appDir, refRoot, originalConfig := newUpdateEnv(t)
+
+	var stderr strings.Builder
+	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+		&Globals{DryRun: true, Stdout: io.Discard, Stderr: &stderr})
+	if err != nil {
+		t.Fatalf("Run() failed: %v", err)
+	}
+
+	// Files must be untouched.
+	// #nosec G304 -- test fixture inside t.TempDir
+	updated, err := os.ReadFile(filepath.Join(appDir, "config.yaml"))
+	if err != nil {
+		t.Fatalf("failed to read config.yaml: %v", err)
+	}
+	if string(updated) != originalConfig {
+		t.Errorf("dryrun modified config.yaml:\n%s", string(updated))
+	}
+	if _, err := os.Stat(filepath.Join(appDir, "values-base.yaml")); !os.IsNotExist(err) {
+		t.Error("dryrun should not have created values-base.yaml")
+	}
+
+	// The merged preview must be shown.
+	if !strings.Contains(stderr.String(), "[Dryrun]") {
+		t.Errorf("stderr = %q, want dryrun preview", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "releaseName: ref-release") {
+		t.Errorf("dryrun preview missing merged reference value:\n%s", stderr.String())
+	}
+}
+
+func TestUpdateCmdRun_PathIsConfigFile(t *testing.T) {
+	appDir, refRoot, _ := newUpdateEnv(t)
+
+	var stdout strings.Builder
+	err := (&UpdateCmd{Path: filepath.Join(appDir, "config.yaml"), Ref: refRoot}).Run(
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("Run() with config.yaml path failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(appDir, "values-base.yaml")); err != nil {
+		t.Errorf("expected values-base.yaml to be written: %v", err)
+	}
+}
+
+func TestUpdateCmdRun_MissingPnbRef(t *testing.T) {
+	root := t.TempDir()
+	appDir := filepath.Join(root, "app")
+	if err := os.MkdirAll(appDir, 0o700); err != nil {
+		t.Fatalf("failed to create app dir: %v", err)
+	}
+	// #nosec G306 -- test fixture file inside t.TempDir
+	if err := os.WriteFile(
+		filepath.Join(appDir, "config.yaml"),
+		[]byte("chart: mychart\n"),
+		0o600,
+	); err != nil {
+		t.Fatalf("failed to write config: %v", err)
+	}
+
+	err := (&UpdateCmd{Path: appDir, Ref: root}).Run(
+		&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "x-pnb-ref") {
+		t.Errorf("expected x-pnb-ref error, got: %v", err)
+	}
+}
+
+func TestUpdateCmdRun_ReferenceAppNotFound(t *testing.T) {
+	appDir, refRoot, _ := newUpdateEnv(t)
+
+	// Point the app at a reference app that does not exist.
+	appCfg := filepath.Join(appDir, "config.yaml")
+	// #nosec G304 -- test fixture inside t.TempDir
+	original, err := os.ReadFile(appCfg)
+	if err != nil {
+		t.Fatalf("failed to read config: %v", err)
+	}
+	// #nosec G306 -- test fixture file inside t.TempDir
+	if err := os.WriteFile(
+		appCfg,
+		[]byte("x-pnb-ref: apps/does-not-exist\nchart: argocd\n"),
+		0o600,
+	); err != nil {
+		t.Fatalf("failed to write config: %v", err)
+	}
+	t.Cleanup(func() {
+		// #nosec G703,G306 -- test fixture inside t.TempDir
+		_ = os.WriteFile(appCfg, original, 0o600)
+	})
+
+	err = (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+		&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "reference app") {
+		t.Errorf("expected reference app error, got: %v", err)
+	}
+}
+
+func TestUpdateCmdRun_NoChanges(t *testing.T) {
+	// Build a local app that is byte-identical to the reference app, so the
+	// merge result equals the local config and values-base is unchanged.
+	appDir, refRoot := newIdenticalUpdateApp(t)
+
+	var stdout strings.Builder
+	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("Run() failed: %v", err)
+	}
+
+	out := stdout.String()
+	if strings.Count(out, "already up to date") != 2 {
+		t.Errorf("stdout = %q, want two 'already up to date' lines", out)
+	}
+	if strings.Contains(out, "Replaced") || strings.Contains(out, "Updated ") {
+		t.Errorf("stdout = %q, must not report writes for an unchanged app", out)
+	}
+}
+
+func TestUpdateCmdRun_DryRunNoChanges(t *testing.T) {
+	appDir, refRoot := newIdenticalUpdateApp(t)
+
+	var stderr strings.Builder
+	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+		&Globals{DryRun: true, Stdout: io.Discard, Stderr: &stderr})
+	if err != nil {
+		t.Fatalf("Run() failed: %v", err)
+	}
+	if !strings.Contains(stderr.String(), "No changes required") {
+		t.Errorf("stderr = %q, want no-changes notice", stderr.String())
+	}
+}
+
+// newIdenticalUpdateApp creates a local pnbapp that is byte-identical to its
+// reference counterpart, for use by the no-change tests.
+func newIdenticalUpdateApp(t *testing.T) (string, string) {
+	t.Helper()
+	appDir, refRoot, _ := newUpdateEnv(t)
+	refApp := filepath.Join(refRoot, "apps", "argocd")
+	for _, name := range []string{"config.yaml", "values-base.yaml"} {
+		src, err := os.ReadFile(
+			// #nosec G304 -- test fixture inside t.TempDir
+			filepath.Join(refApp, name))
+		if err != nil {
+			t.Fatalf("failed to read %s: %v", name, err)
+		}
+		if name == "config.yaml" {
+			// The local copy keeps its x-pnb-ref marker so the reference can be
+			// resolved; the reference copy itself does not carry it.
+			src = append([]byte("x-pnb-ref: apps/argocd\n"), src...)
+		}
+		// #nosec G703,G306 -- test fixture inside t.TempDir
+		if err := os.WriteFile(filepath.Join(appDir, name), src, 0o600); err != nil {
+			t.Fatalf("failed to write %s: %v", name, err)
+		}
+	}
+	return appDir, refRoot
+}
+
+func TestUpdateCmdRun_MissingAppPath(t *testing.T) {
+	_, refRoot, _ := newUpdateEnv(t)
+
+	err := (&UpdateCmd{Path: "/nonexistent/path", Ref: refRoot}).Run(
+		&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil {
+		t.Error("expected error for missing path")
+	}
+}
+
+func TestUpdateCmdRun_NoValuesBaseInReference(t *testing.T) {
+	appDir, refRoot, _ := newUpdateEnv(t)
+
+	// Remove the reference values-base.yaml; the local one should be kept.
+	if err := os.Remove(filepath.Join(refRoot, "apps", "argocd", "values-base.yaml")); err != nil {
+		t.Fatalf("failed to remove reference values-base: %v", err)
+	}
+	localBase := filepath.Join(appDir, "values-base.yaml")
+	// #nosec G306 -- test fixture file inside t.TempDir
+	if err := os.WriteFile(localBase, []byte("localBase: true\n"), 0o600); err != nil {
+		t.Fatalf("failed to write local values-base: %v", err)
+	}
+
+	var stdout strings.Builder
+	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("Run() failed: %v", err)
+	}
+
+	// #nosec G304 -- test fixture inside t.TempDir
+	base, err := os.ReadFile(localBase)
+	if err != nil {
+		t.Fatalf("failed to read values-base.yaml: %v", err)
+	}
+	if string(base) != "localBase: true\n" {
+		t.Errorf("values-base.yaml = %q, want local content untouched", string(base))
+	}
+	if !strings.Contains(stdout.String(), "unchanged") {
+		t.Errorf("stdout = %q, want unchanged notice", stdout.String())
+	}
+}

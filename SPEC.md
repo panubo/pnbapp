@@ -203,6 +203,10 @@ that inspect or mutate `config.yaml` should land under this group.
 A new `pnbapp config` subcommand to modify the local (per-user) configuration of pnbapp —
 tool-level settings that are separate from any pnbapp's `config.yaml`.
 
-Motivation: when `pnbapp update` is implemented it will need a reference source to compare
-pnbapps against; that reference source will live in this local config and be configured via
+Motivation: `pnbapp update` (IMPLEMENTED) needs a reference source to update pnbapps
+against; that reference source will live in this local config and be configured via
 `pnbapp config`.
+
+NOTE: the initial `pnbapp update` implementation takes the reference source as an explicit
+`--ref` flag instead. Moving that setting into the local config (so users can stop passing
+`--ref` every time) is the outstanding motivation for this subcommand.

@@ -267,9 +267,34 @@ Converts a legacy `config.sh` file into a modern, declarative `config.yaml` file
 | *(Presence of `extras/`)* | **`extrasDir`** | **Automated**. Sets to `true` if an `extras/` directory exists. |
 | *(Presence of SOPS)* | **`x-sops-extras`** | **Automated**. Sets to `true` if `extrasDir` is true and any `.yaml` files inside `extras/` are SOPS-encrypted. |
 
-### `pnbapp update` (NOT YET IMPLEMENTED)
+### `pnbapp update`
 
-Compares pnbapps with a reference source and updates the config.yaml and any X-base.yaml files. The reference source is read from the pnbapp local config (see `pnbapp config` below).
+Updates a pnbapp from a reference source. The reference app is located via the
+`x-pnb-ref` extension in the target pnbapp's `config.yaml`: `<ref>/<x-pnb-ref>`
+must be a directory containing the upstream copy of the app.
+
+#### Command Flags:
+- **`--ref`**: **Required**. Path to the reference source (e.g. a checked-out `reference-kubernetes` repository).
+- **`<path>`** (positional): Path to the pnbapp directory to update, or its `config.yaml` file.
+
+Two files are updated:
+- **`config.yaml`** — deep-merged with `<ref>/<x-pnb-ref>/config.yaml`; on any conflict the reference value takes priority.
+- **`values-base.yaml`** — replaced with the reference copy when the reference app has one; if the reference app does not, the local copy is left untouched.
+
+Only files that actually differ are written; each file is reported individually as updated, replaced, or already up to date.
+
+#### Examples:
+
+```bash
+# Update the pnbapp in the current directory
+pnbapp update --ref ~/panubo/reference-kubernetes
+
+# Update a specific app directory
+pnbapp update apps/argocd --ref ~/panubo/reference-kubernetes
+
+# Preview the merged config.yaml without writing anything
+pnbapp update --dryrun --ref ~/panubo/reference-kubernetes
+```
 
 ### `pnbapp config` (NOT YET IMPLEMENTED)
 

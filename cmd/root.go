@@ -34,5 +34,6 @@ type CLI struct {
 	PostRenderer PostRendererCmd           `cmd:"" help:"Internal post-renderer command utilized by helm."                                               name:"_post_renderer" hidden:""`
 	Diff         DiffCmd                   `cmd:"" help:"Compares templated outputs."`
 	Migrate      MigrateCmd                `cmd:"" help:"Migrates a legacy config.sh to a modern config.yaml."`
+	Update       UpdateCmd                 `cmd:"" help:"Updates a pnbapp's config.yaml and values-base.yaml from a reference source."`
 	Bundle       BundleCmd                 `cmd:"" help:"Bundles pnbapps into an OCI artifact and manages pulling and applying them."`
 }
