@@ -1,6 +1,7 @@
 package sys
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -19,6 +20,9 @@ var VerboseWriter io.Writer = os.Stderr
 // CommandRunner defines the interface for running system processes.
 type CommandRunner interface {
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
+	// RunIn is like Run but executes the command with dir as its working
+	// directory, so files can be referenced relative to it.
+	RunIn(ctx context.Context, dir, name string, args ...string) ([]byte, error)
 	RunStream(
 		ctx context.Context,
 		stdout, stderr io.Writer,
@@ -31,24 +35,51 @@ type CommandRunner interface {
 // ExecRunner executes real system subprocesses via os/exec.
 type ExecRunner struct{}
 
-// Run runs a command and returns its combined stdout/stderr.
+// Run runs a command and returns its stdout. On a non-zero exit the error is
+// enriched with the child's stderr so failure diagnostics are not lost.
 func (r *ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return r.run(ctx, "", name, args...)
+}
+
+// RunIn runs a command with dir as its working directory and returns its
+// stdout. On a non-zero exit the error is enriched with the child's stderr.
+func (r *ExecRunner) RunIn(
+	ctx context.Context,
+	dir, name string,
+	args ...string,
+) ([]byte, error) {
+	return r.run(ctx, dir, name, args...)
+}
+
+// run executes the command (in dir when set), capturing stdout and stderr.
+func (r *ExecRunner) run(
+	ctx context.Context,
+	dir, name string,
+	args ...string,
+) ([]byte, error) {
 	start := time.Now()
 	// #nosec G204 -- name and args are supplied by user CLI parameters
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			err = fmt.Errorf("%w: %s", err, msg)
+		}
+	}
 	if Verbose {
 		duration := time.Since(start).Round(time.Millisecond)
 		cmdStr := name
 		if len(args) > 0 {
 			cmdStr += " " + strings.Join(args, " ")
 		}
-		_, _ = fmt.Fprintf(
-			VerboseWriter,
-			"[ran in %s] %s\n",
-			duration,
-			cmdStr,
-		)
+		if dir == "" {
+			_, _ = fmt.Fprintf(VerboseWriter, "[ran in %s] %s\n", duration, cmdStr)
+		} else {
+			_, _ = fmt.Fprintf(VerboseWriter, "[ran in %s (cwd %s)] %s\n", duration, dir, cmdStr)
+		}
 	}
 	return out, err
 }

@@ -6,8 +6,11 @@ CLI tool for managing Kubernetes applications with Helm and ArgoCD.
 - **Helm v3** (Required)
 - **Kubeconform** (Required, used to validate generated Kubernetes manifests using `-strict -skip-missing-schemas` validation)
 - **SOPS** (Optional, required if decrypting raw secrets inside `extras/` using `x-sops-extras: true` and `--sops`)
+- **oras** (Optional, required by the `bundle` subcommands to push/pull OCI artifacts and list repository tags)
 
 **IMPORTANT:** Only Helm v3 is supported. Additional work will be required to support post render hooks under Helm v4.
+
+The `oras` dependency is only needed for the `bundle` subcommands; it is validated lazily at command start with clear error messages.
 
 ## Global Flags
 
@@ -177,21 +180,54 @@ Converts a legacy `config.sh` file into a modern, declarative `config.yaml` file
 
 Compares pnbapps with a reference source and updates the config.yaml and any X-base.yaml files.
 
-### `pnbapp bundle push` (NOT YET IMPLEMENTED)
+### `pnbapp bundle`
 
-Bundles a directory of pnbapp directoires (plus any raw kubernetes manifests) into a OCI artifact and pushes to a configured repo.
+Packages a directory of pnbapp directories (plus any raw first-level Kubernetes manifests) into an OCI artifact, optionally encrypting embedded secrets with SOPS, and manages pulling and applying those bundles on an appliance. Uses a `.pnbapp-bundle.yaml` config file (see [Bundle config files](#bundle-config-files) below).
 
-Uses a `.pnbapp-bundle.yaml` as a config.
+The bundle subcommands additionally require **`oras`** on PATH (validated lazily with clear error messages). `SOPS` is required when `encryption` is configured.
 
-### `pnbapp bundle pull` (NOT YET IMPLEMENTED)
+**Tagging:** bundles are tagged with auto-incrementing **integer** tags. On push, the highest existing integer tag is found (ignoring non-integer tags such as `v1.0`/`latest`) and incremented by one. Non-integer tags in the repo are left alone.
 
-Pulls and extracts a pnbapp bundle to a target directory.
+### `pnbapp bundle push <path>`
 
-TODO: ERROR if encryption is disabled by there are k8s secrets in the bundle (allow bypass with cli arg)
+Bundles the pnbapps and raw manifests under `<path>` into an OCI artifact and pushes it to the repo from `.pnbapp-bundle.yaml`.
 
-### `pnbapp bundle watch` (NOT YET IMPLEMENTED)
+`<path>` must contain the `.pnbapp-bundle.yaml` config. Every first-level **subdirectory that contains a `config.yaml` or `config.sh`** is treated as a pnbapp and rendered through the full `template` pipeline (SOPS values, extrasDir, post-renderer namespace injection, kubeconform validation); other subdirectories (e.g. a local `charts/` dir) are skipped with a note on stderr. Every first-level `*.yaml`/`*.yml` file is copied verbatim. Hidden entries (including the config file itself) are ignored.
 
-Watches a pnbapp bundle OCI repository for updates and the triggers a bundle pull.
+When `encryption.sops` is configured, any `kind: Secret` document in the gathered manifests is encrypted with SOPS (only the `data`/`stringData` fields). `kind: List` objects are rejected.
+
+#### Command Flags:
+- **`--config`**: Path to the bundle config file (defaults to `<path>/.pnbapp-bundle.yaml`).
+- **`--image-tag`**: Docker image tag to inject when rendering pnbapps.
+- **`--[no-]kubeconform`**: Validate rendered YAML with `kubeconform` (default: enabled).
+- **`--allow-unencrypted-secrets`**: Allow pushing a bundle that contains `kind: Secret` manifests while `encryption` is **not** configured. By default this is a hard error to avoid shipping plaintext secrets.
+
+The global **`--dryrun`** flag is supported: instead of pushing, it runs the full render + encrypt pipeline and writes a local `manifests-<tag>.tar.gz` (or untagged `manifests.tar.gz` if the repo is unreachable). Only the push itself is skipped, matching the bash reference.
+
+### `pnbapp bundle pull`
+
+Pulls the latest bundle from the repo and applies it to a destination directory.
+
+Downloads the highest integer tag, decrypts `kind: Secret` documents (when the bundle was encrypted), writes the pulled tag to the version file, and copies the manifests into the destination. Files that were present in the *previous* applied bundle but are absent from this one are **truncated to zero bytes** (rather than deleted) so a Kubernetes manifests directory does not interpret their removal as a resource deletion. The applied file list is recorded in `<dest>/pnbapp-bundle-list.txt`.
+
+#### Command Flags:
+- **`--config`**: Path to the bundle config file (defaults to `./.pnbapp-bundle.yaml`).
+- **`--dest`**: Destination directory for the manifests (overrides `pull.destDir`).
+- **`--version-file`**: File to write the pulled version to (overrides `pull.versionFile`).
+
+### `pnbapp bundle watch`
+
+Pulls once at startup unless the version file already records the latest published tag (in which case the initial pull is skipped, so restarting on an already-current appliance does not re-unbundle), then polls the repository on an interval and pulls whenever a newer integer tag appears. Individual pull failures are logged and retried on the next interval.
+
+#### Command Flags:
+- **`--config`**: Path to the bundle config file (defaults to `./.pnbapp-bundle.yaml`).
+- **`--dest`**: Destination directory for the manifests (overrides `pull.destDir`).
+- **`--version-file`**: File to write the pulled version to (overrides `pull.versionFile`).
+- **`--interval`**: Poll interval, e.g. `10s` (overrides `pull.watchInterval`, default `60s`).
+
+### `pnbapp bundle info [<path>]`
+
+Prints bundle status: the config file path, repo, latest remote tag, current version (from the version file), destination directory, and whether encryption is configured. Warnings for missing paths go to stderr. The **`--config`** flag selects the config file; `<path>` (default `.`) locates the default config file.
 
 ### `pnbapp extract crds` (NOT YET IMPLEMENTED)
 
@@ -400,16 +436,29 @@ NAMESPACE_INJECT="" # Triggers metabase.namespace be added to helm install|templ
 
 ### Bundle config files
 
-(Format not yet finalised)
+The bundle config file is named `.pnbapp-bundle.yaml`. `bundle push` reads it from the source directory (or `--config`); `bundle pull`/`watch`/`info` read it from the current directory or `--config`. CLI flags override the `pull.*` values.
 
 ```yaml
 ---
 repo: 012345678912.dkr.ecr.ap-southeast-2.amazonaws.com/acme/control-bundle
 
+# Omit the whole encryption block to push an unencrypted bundle.
 encryption:
   sops:
     kms_key: arn:aws:kms:ap-southeast-2:012345678912:alias/SOPS
+    age_keys: []                       # optional age recipients
     encryption_context: Appliance:true,ApplianceName:control
+
+# Optional pull-side defaults (CLI flags override these).
+pull:
+  destDir: /var/lib/rancher/k3s/server/manifests
+  versionFile: /etc/appliance-conf/version
+  watchInterval: 60s
 ```
 
-Note: we use the `encryption` top level key so the file doesn't look like an ecnrypted sops file
+Notes:
+- At least one of `kms_key` or `age_keys` is required when `encryption` is present.
+- We use the `encryption` top level key so the file doesn't look like an encrypted sops file (and so `sops.IsSopsFile` won't false-positive on it).
+- `pull.watchInterval` is a Go duration string (e.g. `10s`, `1m`).
+
+**Future improvement (not implemented):** a `tagPrefix` option (e.g. `dev-42`) to avoid integer-tag collisions when several bundles share a registry.

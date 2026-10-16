@@ -16,6 +16,8 @@ import (
 type Call struct {
 	Name string
 	Args []string
+	// Dir is the working directory the command was invoked in (RunIn).
+	Dir string
 }
 
 // String renders the call as a shell-style command line.
@@ -127,15 +129,29 @@ func (r *StubRunner) lookup(kind specKind, name string, args []string) spec {
 	return spec{}
 }
 
-func (r *StubRunner) record(name string, args []string) {
+func (r *StubRunner) record(name string, dir string, args []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.Calls = append(r.Calls, Call{Name: name, Args: append([]string(nil), args...)})
+	r.Calls = append(r.Calls, Call{Name: name, Dir: dir, Args: append([]string(nil), args...)})
 }
 
 // Run implements sys.CommandRunner.
 func (r *StubRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	r.record(name, args)
+	return r.run(ctx, "", name, args...)
+}
+
+// RunIn implements sys.CommandRunner. The dir is recorded on the Call but the
+// handler dispatch is identical to Run.
+func (r *StubRunner) RunIn(
+	ctx context.Context,
+	dir, name string,
+	args ...string,
+) ([]byte, error) {
+	return r.run(ctx, dir, name, args...)
+}
+
+func (r *StubRunner) run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+	r.record(name, dir, args)
 	r.mu.Lock()
 	s := r.lookup(specRun, name, args)
 	r.mu.Unlock()
@@ -154,7 +170,7 @@ func (r *StubRunner) RunStream(
 	name string,
 	args ...string,
 ) error {
-	r.record(name, args)
+	r.record(name, "", args)
 	r.mu.Lock()
 	s := r.lookup(specStream, name, args)
 	r.mu.Unlock()

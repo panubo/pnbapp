@@ -68,6 +68,47 @@ func TestExecRunner_Run_Failure(t *testing.T) {
 	}
 }
 
+func TestExecRunner_Run_ErrorIncludesStderr(t *testing.T) {
+	runner := &ExecRunner{}
+	_, err := runner.Run(context.Background(), "sh", "-c", "echo boom-to-stderr >&2; exit 3")
+	if err == nil {
+		t.Fatal("expected error from failing command, got nil")
+	}
+	if !strings.Contains(err.Error(), "boom-to-stderr") {
+		t.Errorf("expected stderr in error, got %q", err.Error())
+	}
+}
+
+func TestExecRunner_Run_NoErrorOnSuccessWithStderr(t *testing.T) {
+	runner := &ExecRunner{}
+	_, err := runner.Run(context.Background(), "sh", "-c", "echo note >&2")
+	if err != nil {
+		t.Errorf("expected success, got %v", err)
+	}
+}
+
+func TestExecRunner_RunIn_UsesWorkingDir(t *testing.T) {
+	runner := &ExecRunner{}
+	out, err := runner.RunIn(context.Background(), "/tmp", "pwd")
+	if err != nil {
+		t.Fatalf("failed to run pwd in /tmp: %v", err)
+	}
+	if got := strings.TrimSpace(string(out)); got != "/tmp" {
+		t.Errorf("pwd = %q, want /tmp", got)
+	}
+}
+
+func TestExecRunner_RunIn_ErrorIncludesStderr(t *testing.T) {
+	runner := &ExecRunner{}
+	_, err := runner.RunIn(context.Background(), "/tmp", "sh", "-c", "echo boom-in-dir >&2; exit 3")
+	if err == nil {
+		t.Fatal("expected error from failing command, got nil")
+	}
+	if !strings.Contains(err.Error(), "boom-in-dir") {
+		t.Errorf("expected stderr in error, got %q", err.Error())
+	}
+}
+
 func TestExecRunner_ContextCancel(t *testing.T) {
 	runner := &ExecRunner{}
 
