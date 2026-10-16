@@ -217,7 +217,7 @@ Downloads the highest integer tag, decrypts `kind: Secret` documents (when the b
 
 ### `pnbapp bundle watch`
 
-Pulls once at startup, then polls the repository on an interval and pulls whenever a newer integer tag appears. Individual pull failures are logged and retried on the next interval.
+Pulls once at startup unless the version file already records the latest published tag (in which case the initial pull is skipped, so restarting on an already-current appliance does not re-unbundle), then polls the repository on an interval and pulls whenever a newer integer tag appears. Individual pull failures are logged and retried on the next interval.
 
 #### Command Flags:
 - **`--config`**: Path to the bundle config file (defaults to `./.pnbapp-bundle.yaml`).

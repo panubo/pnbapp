@@ -27,8 +27,7 @@ into an OCI artifact and pushes it to a configured repository, and pulls/extract
 an appliance. Replaces the bash reference implementation in `scripts/applconf`.
 
 **Status:** Implemented 2026-10. See `cmd/bundle.go`, `pkg/bundle/`, and `README.md`.
-The detailed design below is retained as reference; the code is authoritative. Skopeo tag
-listing is parsed natively in Go (no `jq`).
+The detailed design below is retained as reference; the code is authoritative.
 
 #### Config file
 
@@ -117,10 +116,11 @@ pnbapp bundle info   [--config PATH] [path]
 
 #### Watch
 
-Pull once at start (failures logged to stderr, not fatal), then loop: sleep `interval`
-(config `pull.watchInterval` or `--interval`, default 10s), re-resolve latest tag, pull if
-newer than the version file. Individual pull failures are logged and retried next interval
-(matches bash `|| true` semantics).
+Pull once at start unless the version file already records the latest tag (skip the initial
+pull so restarting on a current appliance does not re-unbundle; failures logged to stderr,
+not fatal), then loop: sleep `interval` (config `pull.watchInterval` or `--interval`,
+default 10s), re-resolve latest tag, pull if newer than the recorded version. Individual
+pull failures are logged and retried next interval (matches bash `|| true` semantics).
 
 #### Info
 

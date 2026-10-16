@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -336,12 +337,32 @@ func (c *BundleWatchCmd) Run(g *Globals) error {
 		return fmt.Errorf("--interval %q is not a valid duration: %w", interval, err)
 	}
 
+	initialVersion, _ := readVersionFile(settings.versionFile)
+
 	return bundle.Watch(ctx, &bundle.WatchOptions{
-		Repo:     cfg.Repo,
-		Interval: d,
-		Pull:     func(ctx context.Context) (int, error) { return doPull(ctx, settings, logf) },
-		Logf:     logf,
+		Repo:           cfg.Repo,
+		Interval:       d,
+		InitialVersion: initialVersion,
+		Pull:           func(ctx context.Context) (int, error) { return doPull(ctx, settings, logf) },
+		Logf:           logf,
 	})
+}
+
+// readVersionFile returns the tag recorded in the version file. It returns
+// the read error when the file cannot be read, and 0 without an error when
+// the file holds no single integer (callers treat that as "no version
+// recorded"; watch will simply perform an initial pull in that case).
+func readVersionFile(path string) (int, error) {
+	// #nosec G304 -- version file path comes from the bundle config
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		return 0, nil
+	}
+	return n, nil
 }
 
 // doPull performs a single pull: resolve latest tag, download, decrypt,
@@ -419,11 +440,10 @@ func (c *BundleInfoCmd) Run(g *Globals) error {
 
 	currentStr := ""
 	if cfg.Pull.VersionFile != "" {
-		// #nosec G304 -- version file path comes from the bundle config
-		if data, err := os.ReadFile(cfg.Pull.VersionFile); err == nil {
-			currentStr = strings.TrimSpace(string(data))
-		} else {
+		if n, err := readVersionFile(cfg.Pull.VersionFile); err != nil {
 			warn("version file %s is set but does not exist", cfg.Pull.VersionFile)
+		} else if n > 0 {
+			currentStr = fmt.Sprintf("%d", n)
 		}
 	}
 

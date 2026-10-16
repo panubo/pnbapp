@@ -446,3 +446,45 @@ func TestDefaultBundleConfigPath(t *testing.T) {
 		t.Errorf("expected explicit path, got %s", got)
 	}
 }
+
+func TestReadVersionFile(t *testing.T) {
+	t.Run("absent", func(t *testing.T) {
+		n, err := readVersionFile(filepath.Join(t.TempDir(), "nope"))
+		if n != 0 || err == nil {
+			t.Errorf("absent: got (%d, %v), want (0, non-nil error)", n, err)
+		}
+	})
+	t.Run("valid", func(t *testing.T) {
+		f := filepath.Join(t.TempDir(), "VERSION")
+		// #nosec G306 -- test fixture file inside t.TempDir
+		if err := os.WriteFile(f, []byte("12\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		n, err := readVersionFile(f)
+		if err != nil || n != 12 {
+			t.Errorf("valid: got (%d, %v), want (12, nil)", n, err)
+		}
+	})
+	t.Run("empty", func(t *testing.T) {
+		f := filepath.Join(t.TempDir(), "VERSION")
+		// #nosec G306 -- test fixture file inside t.TempDir
+		if err := os.WriteFile(f, []byte(""), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		n, err := readVersionFile(f)
+		if err != nil || n != 0 {
+			t.Errorf("empty: got (%d, %v), want (0, nil)", n, err)
+		}
+	})
+	t.Run("malformed", func(t *testing.T) {
+		f := filepath.Join(t.TempDir(), "VERSION")
+		// #nosec G306 -- test fixture file inside t.TempDir
+		if err := os.WriteFile(f, []byte("not-a-number\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		n, err := readVersionFile(f)
+		if err != nil || n != 0 {
+			t.Errorf("malformed: got (%d, %v), want (0, nil)", n, err)
+		}
+	})
+}

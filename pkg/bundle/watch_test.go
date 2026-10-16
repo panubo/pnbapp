@@ -77,6 +77,84 @@ func TestWatch_PullsNewerTag(t *testing.T) {
 	}
 }
 
+// TestWatch_SkipsInitialPullWhenCurrent verifies that restarting watch on an
+// appliance whose recorded version already matches the latest published tag
+// does not perform an initial pull.
+func TestWatch_SkipsInitialPullWhenCurrent(t *testing.T) {
+	r := testutil.NewRunner(t)
+	r.On("oras", func(...string) ([]byte, error) {
+		return []byte("5\n"), nil
+	}, "repo", "tags")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var pulls int32
+	logs := &captureLogs{}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- Watch(ctx, &WatchOptions{
+			Repo:           "repo",
+			Interval:       time.Second,
+			InitialVersion: 5, // already current (latest is 5)
+			Pull: func(context.Context) (int, error) {
+				atomic.AddInt32(&pulls, 1)
+				return 5, nil
+			},
+			Sleep: fakeSleep(&cancel, 2),
+			Logf:  logs.Logf,
+		})
+	}()
+
+	if err := <-errCh; !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if got := atomic.LoadInt32(&pulls); got != 0 {
+		t.Errorf("expected no pulls when already current, got %d", got)
+	}
+	if !strings.Contains(logs.String(), "Already up to date") {
+		t.Errorf("expected up-to-date log, got %q", logs.String())
+	}
+}
+
+// TestWatch_PullsWhenVersionBehind verifies that a recorded version older than
+// the latest tag still triggers the initial pull.
+func TestWatch_PullsWhenVersionBehind(t *testing.T) {
+	r := testutil.NewRunner(t)
+	r.On("oras", func(...string) ([]byte, error) {
+		return []byte("5\n"), nil
+	}, "repo", "tags")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var pulls int32
+	logs := &captureLogs{}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- Watch(ctx, &WatchOptions{
+			Repo:           "repo",
+			Interval:       time.Second,
+			InitialVersion: 3, // behind latest (5)
+			Pull: func(context.Context) (int, error) {
+				atomic.AddInt32(&pulls, 1)
+				return 5, nil
+			},
+			Sleep: fakeSleep(&cancel, 2),
+			Logf:  logs.Logf,
+		})
+	}()
+
+	if err := <-errCh; !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	// One initial pull (3 < 5); no further update since current becomes 5.
+	if got := atomic.LoadInt32(&pulls); got != 1 {
+		t.Errorf("expected 1 initial pull, got %d", got)
+	}
+	if !strings.Contains(logs.String(), "Initial pull complete") {
+		t.Errorf("expected initial-pull log, got %q", logs.String())
+	}
+}
+
 func TestWatch_NoUpdate(t *testing.T) {
 	r := testutil.NewRunner(t)
 	r.On("oras", func(...string) ([]byte, error) {
