@@ -18,7 +18,15 @@ It uses:
 
 Fully implemented: modern + legacy config, SOPS values handling, extrasDir post-renderer
 injection, kubeconform validation, chroma colour, CNF manifest filtering.
-See `cmd/template.go`, `pkg/helm`, `pkg/filter`, and `README.md`.
+
+**Chart Mode (IMPLEMENTED):**
+Added `pnbapp template chart PATH -- [HELM ARGS...]` for raw chart development.
+- No config.yaml/config.sh required.
+- Reuses existing colour, filter, and kubeconform pipeline.
+- `--` separator mandatory for extra helm args (enforced by main.go arg-splitting due to kong v1.16 `--` handling limitation).
+- Release name defaults to chart directory base name.
+- No SOPS or post-renderer logic applied.
+See `cmd/template_chart.go` and `cmd/template.go`.
 
 ### 2. `pnbapp bundle` (IMPLEMENTED — code is source of truth)
 

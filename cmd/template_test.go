@@ -507,13 +507,13 @@ func TestTemplateCmdColorFlags(t *testing.T) {
 		cmd := &TemplateCmd{Colour: boolPtr(true)}
 		// Since override is true, it should return true even if stdout is not a terminal
 		var buf bytes.Buffer
-		if !cmd.isColorEnabled(&buf) {
+		if !isColorEnabled(cmd.Colour, &buf) {
 			t.Error("expected color to be enabled via flag override")
 		}
 
 		cmd = &TemplateCmd{Colour: boolPtr(false)}
 		// Even if stdout is a terminal, if override is false, it should return false
-		if cmd.isColorEnabled(&buf) {
+		if isColorEnabled(cmd.Colour, &buf) {
 			t.Error("expected color to be disabled via flag override")
 		}
 	})
@@ -535,7 +535,7 @@ func TestTemplateCmdIsColorEnabled(t *testing.T) {
 	t.Run("Non terminal without override disables color", func(t *testing.T) {
 		stubIsTerminal(t, func(w io.Writer) bool { return false })
 		cmd := &TemplateCmd{}
-		if cmd.isColorEnabled(io.Discard) {
+		if isColorEnabled(cmd.Colour, io.Discard) {
 			t.Error("expected color disabled when stdout is not a terminal")
 		}
 	})
@@ -543,7 +543,7 @@ func TestTemplateCmdIsColorEnabled(t *testing.T) {
 	t.Run("Explicit override wins over terminal check", func(t *testing.T) {
 		stubIsTerminal(t, func(w io.Writer) bool { return false })
 		cmd := &TemplateCmd{Colour: boolPtr(true)}
-		if !cmd.isColorEnabled(io.Discard) {
+		if !isColorEnabled(cmd.Colour, io.Discard) {
 			t.Error("expected explicit --colour override to win")
 		}
 	})
@@ -552,7 +552,7 @@ func TestTemplateCmdIsColorEnabled(t *testing.T) {
 		t.Setenv("TERM", "xterm-256color")
 		stubIsTerminal(t, func(w io.Writer) bool { return true })
 		cmd := &TemplateCmd{}
-		if !cmd.isColorEnabled(io.Discard) {
+		if !isColorEnabled(cmd.Colour, io.Discard) {
 			t.Error("expected color enabled for a terminal with no env overrides")
 		}
 	})
@@ -561,7 +561,7 @@ func TestTemplateCmdIsColorEnabled(t *testing.T) {
 		t.Setenv("NO_COLOR", "1")
 		stubIsTerminal(t, func(w io.Writer) bool { return true })
 		cmd := &TemplateCmd{}
-		if cmd.isColorEnabled(io.Discard) {
+		if isColorEnabled(cmd.Colour, io.Discard) {
 			t.Error("expected color disabled when NO_COLOR is set")
 		}
 	})
@@ -570,7 +570,7 @@ func TestTemplateCmdIsColorEnabled(t *testing.T) {
 		t.Setenv("TERM", "dumb")
 		stubIsTerminal(t, func(w io.Writer) bool { return true })
 		cmd := &TemplateCmd{}
-		if cmd.isColorEnabled(io.Discard) {
+		if isColorEnabled(cmd.Colour, io.Discard) {
 			t.Error("expected color disabled when TERM=dumb")
 		}
 	})
