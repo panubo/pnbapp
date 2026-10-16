@@ -12,6 +12,28 @@ import (
 // SchemaCmd implements the schema subcommand.
 type SchemaCmd struct{}
 
+// Help provides the long-form manual displayed on "pnbapp schema --help".
+func (s *SchemaCmd) Help() string {
+	return `Description:
+  Prints the JSON Schema for a pnbapp config.yaml to stdout. Custom
+  x-* extension keys are permitted; any other unknown top-level property is
+  rejected. Useful for feeding to editors and linters for autocomplete and
+  validation.
+
+Prerequisites:
+  - none; the schema is generated in-process from the config type.
+
+Examples:
+  # Print the full schema
+  pnbapp schema
+
+  # Inspect a single property with jq
+  pnbapp schema | jq .properties.chart
+
+  # Save the schema for editor/linter integration
+  pnbapp schema > config.schema.json`
+}
+
 // Run executes the schema subcommand.
 func (s *SchemaCmd) Run(g *Globals) error {
 	stdout := g.Stdout

@@ -24,6 +24,31 @@ type HelmRepo struct {
 	URL  string `json:"url"`
 }
 
+// Help provides the long-form manual displayed on "pnbapp migrate --help".
+func (m *MigrateCmd) Help() string {
+	return `Description:
+  Converts a legacy config.sh file into a modern, declarative config.yaml
+  file in the same directory (LEGACY transition helper). It splits the
+  <repo>/<chart> value into chart plus an auto-discovered repoURL, maps
+  legacy variables to their modern equivalents, and records transition
+  extensions (x-inject-namespace, x-k8s-server, x-docker-registry, and
+  friends). It also inspects the directory: an extras/ folder sets
+  extrasDir: true, and SOPS-encrypted extras set x-sops-extras: true.
+
+Prerequisites:
+  - a config.sh file in the target directory
+  - helm on PATH for automatic repoURL discovery (best effort: a warning is
+    emitted and migration continues if 'helm repo list' fails)
+  - sops on PATH when the legacy config.sh or extras are SOPS-encrypted
+
+Examples:
+  # Migrate the legacy config.sh in the current directory
+  pnbapp migrate
+
+  # Migrate a specific app directory
+  pnbapp migrate examples/legacy-app`
+}
+
 // Run executes the legacy to modern configuration migration.
 func (m *MigrateCmd) Run(g *Globals) error {
 	ctx := context.Background()

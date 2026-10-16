@@ -13,6 +13,27 @@ type ValidateCmd struct {
 	Path string `arg:"" optional:"" default:"." help:"Path to a config.yaml file or a directory containing config.yaml."`
 }
 
+// Help provides the long-form manual displayed on "pnbapp validate --help".
+func (c *ValidateCmd) Help() string {
+	return `Description:
+  Validates a pnbapp config.yaml for correct structure and field values.
+  The path may point at a config.yaml file directly or at a directory
+  containing one (in which case <dir>/config.yaml is used).
+
+Prerequisites:
+  - none; this is a pure config check and runs no external binaries.
+
+Examples:
+  # Validate the pnbapp in the current directory
+  pnbapp validate
+
+  # Validate a specific app directory
+  pnbapp validate examples/argocd
+
+  # Validate an explicit config file
+  pnbapp validate examples/argocd/config.yaml`
+}
+
 // Run executes the validate subcommand.
 func (c *ValidateCmd) Run(g *Globals) error {
 	stdout := g.Stdout

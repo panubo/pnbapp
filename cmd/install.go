@@ -24,6 +24,35 @@ type InstallCmd struct {
 	ServerCheck     *bool  `                   default:"true" help:"Verify target Kubernetes cluster name matches configured values."  name:"server-check"     negatable:""`
 }
 
+// Help provides the long-form manual displayed on "pnbapp install --help".
+func (c *InstallCmd) Help() string {
+	return `Description:
+  Performs a helm upgrade --install on a pnbapp directory (supporting both a
+  modern config.yaml and a legacy config.sh). By default it creates the target
+  namespace and verifies the target cluster name matches the configured
+  values. It can preview the change with the helm diff plugin instead of
+  applying it, and can redeploy using the image tag already installed in
+  cluster.
+
+Prerequisites:
+  - helm v3 on PATH (validated at start)
+  - helm 'secrets' plugin (validated at start)
+  - helm 'diff' plugin v3.7.0 or newer (validated at start)
+  - git (the app directory must be inside a git repository)
+  - sops on PATH when the values are encrypted and --sops is enabled
+    (default: enabled)
+
+Examples:
+  # Install (or upgrade) the pnbapp in the current directory
+  pnbapp install
+
+  # Install a specific app with an injected image tag
+  pnbapp install examples/argocd --image-tag 1.2.3
+
+  # Preview the change with helm diff instead of applying it
+  pnbapp install examples/argocd --diff`
+}
+
 // Run executes the install subcommand.
 func (c *InstallCmd) Run(g *Globals) error {
 	ctx := context.Background()

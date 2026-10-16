@@ -36,13 +36,52 @@ var ErrImageTagRequired = errors.New("--image-tag is required")
 // TemplateCmd implements the template subcommand.
 type TemplateCmd struct {
 	Path         string   `arg:"" optional:"" default:"."    help:"Path to the pnbapp directory containing config.yaml or config.sh."`
-	ImageTag     string   `                                  help:"Docker image tag to inject."                                                                                                                                                                                     name:"image-tag"`
+	ImageTag     string   `                                  help:"Legacy: Docker image tag to inject, only applied when the config sets x-image-tag-path (legacy IMAGE_TAG_PATH) and only useful when deploying via pnbapp install rather than ArgoCD."                            name:"image-tag"`
 	Colour       *bool    `                                  help:"Enable or disable colorized output."                                                                                                                                                                                                negatable:""`
 	Color        *bool    `                                  help:"Enable or disable colorized output (alias)."                                                                                                                                                                                        negatable:""`
 	Debug        bool     `                                  help:"Enable debug output for helm template."                                                                                                                                                                          name:"debug"`
 	Kubeconform  bool     `                   default:"true" help:"Validate YAML output with kubeconform."                                                                                                                                                                          name:"kubeconform" negatable:""`
 	SopsRequired bool     `                                                                                                                                                                                                                                                                                         kong:"-"`
 	Filter       []string `                                  help:"Filter rendered manifests (repeatable: comma-separated constraints within one flag are AND, multiple flags are OR). Constraints: kind=<value>, name=<value>, label:<key>[=<value>], annotation:<key>[=<value>]." name:"filter"                            sep:"none"`
+}
+
+// Help provides the long-form manual displayed on "pnbapp template --help".
+func (c *TemplateCmd) Help() string {
+	return `Description:
+  Performs a helm template on a pnbapp directory (containing a config.yaml
+  or a legacy config.sh) and prints the rendered Kubernetes manifests to
+  stdout. Debug/verbose output goes to stderr so the manifest stream stays
+  clean for piping (e.g. into kubectl apply -f -). Output can be validated
+  with kubeconform, SOPS-encrypted values can be decrypted, and a filtered
+  subset of the manifests can be rendered with --filter.
+
+  Note on --image-tag: this is a legacy option. It is only applied when the
+  config sets x-image-tag-path (IMAGE_TAG_PATH in a legacy config.sh) and is
+  only useful when deploying with pnbapp install rather than ArgoCD, which
+  manages image tags itself. When that path is configured, --image-tag is
+  required.
+
+Prerequisites:
+  - helm v3 on PATH (validated at start)
+  - helm 'secrets' plugin (validated at start)
+  - kubeconform on PATH when --kubeconform is enabled (default: enabled)
+  - sops on PATH when --sops is enabled and the values are encrypted
+    (default: enabled)
+
+Examples:
+  # Render the pnbapp in the current directory
+  pnbapp template
+
+  # AND form: a single --filter flag combines its constraints with commas
+  # (Deployments that also carry the label tier=backend)
+  pnbapp template examples/argocd --filter kind=deployment,label:tier=backend
+
+  # OR form: repeat --filter to add alternative constraint groups
+  # (all Deployments OR all Services)
+  pnbapp template examples/argocd --filter kind=deployment --filter kind=service
+
+  # Render only Service manifests and apply them directly
+  pnbapp template examples/argocd --filter kind=service | kubectl apply -f -`
 }
 
 // AfterApply processes flags after they have been parsed.

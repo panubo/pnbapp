@@ -21,6 +21,41 @@ type DiffCmd struct {
 	Dir DiffDirCmd `cmd:"" help:"Performs a diff compared to another directory."      name:"dir"`
 }
 
+// Help provides the long-form manual displayed on "pnbapp diff --help".
+func (c *DiffCmd) Help() string {
+	return `Description:
+  Compares templated outputs. Each variant renders the manifests for two
+  sources and diffs the results, either as a plain unified diff or via the
+  helm diff plugin (which groups the change by resource).
+
+Subcommands:
+  git   Diff the app in the current working tree against another git ref
+        (default: main). Uses a temporary git worktree for the base ref.
+  dir   Diff two pnbapp directories against each other.
+
+Prerequisites:
+  - helm v3 on PATH (validated at start)
+  - helm 'secrets' plugin (validated at start)
+  - kubeconform on PATH when --kubeconform is enabled (default: enabled)
+  - helm 'diff' plugin when --diff-mode is helm-diff (default: helm-diff)
+  - git (only for 'diff git'; the app directory must be inside a git repo)
+  - sops on PATH when the values are encrypted and --sops is enabled
+    (default: enabled)
+
+  Note: --dryrun is not supported for the diff subcommands.
+
+Examples:
+  # Diff the current app against the main branch (helm-diff mode)
+  pnbapp diff git
+
+  # Diff without decrypting SOPS-encrypted values, so no access to the
+  # secrets (e.g. SOPS/KMS credentials) is required
+  pnbapp diff git --no-sops
+
+  # Diff two directories against each other
+  pnbapp diff dir examples/argocd examples/argocd-staging`
+}
+
 // DiffGitCmd implements the "diff git" subcommand.
 type DiffGitCmd struct {
 	Base        string `name:"base"        help:"Git ref/branch to compare against."     default:"main"`

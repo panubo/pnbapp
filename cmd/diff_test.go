@@ -12,6 +12,35 @@ import (
 	"github.com/panubo/pnbapp/internal/testutil"
 )
 
+// TestDiffCmdHelp verifies the long-form help text is present and covers both
+// subcommands plus the documented prerequisites and usage examples.
+func TestDiffCmdHelp(t *testing.T) {
+	help := (&DiffCmd{}).Help()
+	if help == "" {
+		t.Fatal("expected non-empty help text")
+	}
+	for _, want := range []string{
+		"Description:",
+		"Subcommands:",
+		"git",
+		"dir",
+		"Prerequisites:",
+		"helm v3",
+		"--dryrun is not supported",
+		"Examples:",
+		"pnbapp diff git",
+		"pnbapp diff git --no-sops",
+		"pnbapp diff dir",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help text missing %q", want)
+		}
+	}
+	if strings.Contains(help, "--diff-mode diff") {
+		t.Errorf("help should not include a --diff-mode diff example")
+	}
+}
+
 const diffGitConfig = "chart: mychart\nrepoURL: https://example.com/charts\n"
 
 const (

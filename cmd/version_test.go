@@ -7,6 +7,25 @@ import (
 	"testing"
 )
 
+// TestVersionCmdHelp verifies the long-form help text is present and covers
+// the documented description and usage examples.
+func TestVersionCmdHelp(t *testing.T) {
+	help := (&VersionCmd{}).Help()
+	if help == "" {
+		t.Fatal("expected non-empty help text")
+	}
+	for _, want := range []string{
+		"Description:",
+		"Prerequisites:",
+		"Examples:",
+		"pnbapp version",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help text missing %q", want)
+		}
+	}
+}
+
 func TestVersionCmdRun(t *testing.T) {
 	// Set test info. NOTE: this mutates package-level globals, so this test
 	// must not run in parallel.

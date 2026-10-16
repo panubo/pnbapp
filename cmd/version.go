@@ -32,6 +32,20 @@ func SetVersionInfo(v, c, d, b string) {
 // VersionCmd implements the version subcommand.
 type VersionCmd struct{}
 
+// Help provides the long-form manual displayed on "pnbapp version --help".
+func (v *VersionCmd) Help() string {
+	return `Description:
+  Prints pnbapp build information: version, commit, build date and builder,
+  plus the Go runtime version.
+
+Prerequisites:
+  - none.
+
+Examples:
+  # Show version and build information
+  pnbapp version`
+}
+
 // Run executes the version subcommand.
 func (v *VersionCmd) Run(g *Globals) error {
 	stdout := g.Stdout

@@ -14,6 +14,34 @@ import (
 	"github.com/panubo/pnbapp/internal/testutil"
 )
 
+// TestTemplateCmdHelp verifies the long-form help text is present and covers
+// the documented prerequisites and usage examples.
+func TestTemplateCmdHelp(t *testing.T) {
+	help := (&TemplateCmd{}).Help()
+	if help == "" {
+		t.Fatal("expected non-empty help text")
+	}
+	for _, want := range []string{
+		"Description:",
+		"Prerequisites:",
+		"helm v3",
+		"helm 'secrets' plugin",
+		"kubeconform",
+		"sops",
+		"x-image-tag-path",
+		"pnbapp install rather than ArgoCD",
+		"Examples:",
+		"pnbapp template",
+		"--filter kind=deployment,label:tier=backend",
+		"--filter kind=deployment --filter kind=service",
+		"| kubectl apply -f -",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help text missing %q", want)
+		}
+	}
+}
+
 // newTemplateEnv creates a temp app directory with an optional config.yaml and
 // registers the standard helm/git pre-flight handlers. The app dir sits at
 // <root>/apps/prod/test-app so that generated names are deterministic

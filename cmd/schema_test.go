@@ -6,6 +6,26 @@ import (
 	"testing"
 )
 
+// TestSchemaCmdHelp verifies the long-form help text is present and covers
+// the documented prerequisites and usage examples.
+func TestSchemaCmdHelp(t *testing.T) {
+	help := (&SchemaCmd{}).Help()
+	if help == "" {
+		t.Fatal("expected non-empty help text")
+	}
+	for _, want := range []string{
+		"Description:",
+		"JSON Schema",
+		"Prerequisites:",
+		"Examples:",
+		"pnbapp schema",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help text missing %q", want)
+		}
+	}
+}
+
 func TestSchemaCmdRun(t *testing.T) {
 	var stdoutBuf bytes.Buffer
 	cmd := &SchemaCmd{}

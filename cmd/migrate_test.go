@@ -11,6 +11,28 @@ import (
 	"github.com/panubo/pnbapp/internal/testutil"
 )
 
+// TestMigrateCmdHelp verifies the long-form help text is present and covers
+// the documented prerequisites and usage examples.
+func TestMigrateCmdHelp(t *testing.T) {
+	help := (&MigrateCmd{}).Help()
+	if help == "" {
+		t.Fatal("expected non-empty help text")
+	}
+	for _, want := range []string{
+		"Description:",
+		"config.sh",
+		"config.yaml",
+		"Prerequisites:",
+		"helm",
+		"Examples:",
+		"pnbapp migrate",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help text missing %q", want)
+		}
+	}
+}
+
 const helmRepoListJSON = `[{"name":"panubo","url":"https://panubo-charts.storage.googleapis.com"}]`
 
 // newMigrateEnv writes a legacy config.sh into a fresh temp dir and

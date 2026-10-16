@@ -12,6 +12,29 @@ import (
 	"github.com/panubo/pnbapp/internal/testutil"
 )
 
+// TestInstallCmdHelp verifies the long-form help text is present and covers
+// the documented prerequisites and usage examples.
+func TestInstallCmdHelp(t *testing.T) {
+	help := (&InstallCmd{}).Help()
+	if help == "" {
+		t.Fatal("expected non-empty help text")
+	}
+	for _, want := range []string{
+		"Description:",
+		"Prerequisites:",
+		"helm v3",
+		"helm 'secrets' plugin",
+		"helm 'diff' plugin",
+		"git",
+		"Examples:",
+		"pnbapp install",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help text missing %q", want)
+		}
+	}
+}
+
 // newInstallEnv creates a temp app dir with the given config content and the
 // standard helm/git pre-flight handlers.
 func newInstallEnv(t *testing.T, cfgContent string) (*testutil.StubRunner, string) {

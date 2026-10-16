@@ -8,6 +8,25 @@ import (
 	"testing"
 )
 
+// TestValidateCmdHelp verifies the long-form help text is present and covers
+// the documented prerequisites and usage examples.
+func TestValidateCmdHelp(t *testing.T) {
+	help := (&ValidateCmd{}).Help()
+	if help == "" {
+		t.Fatal("expected non-empty help text")
+	}
+	for _, want := range []string{
+		"Description:",
+		"Prerequisites:",
+		"Examples:",
+		"pnbapp validate",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help text missing %q", want)
+		}
+	}
+}
+
 func TestValidateCmdRun_DirWithConfig(t *testing.T) {
 	tempDir := t.TempDir()
 
