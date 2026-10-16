@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -664,8 +665,12 @@ func TestUpdateCmdRun_MultipleAppsOneFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected non-zero exit when one of the apps fails")
 	}
-	if !strings.Contains(err.Error(), "1 of 2 app(s) failed") {
-		t.Errorf("error = %q, want failure summary", err.Error())
+	if err == nil {
+		t.Fatal("expected non-zero exit when one of the apps fails")
+	}
+	var silent SilentExit
+	if !errors.As(err, &silent) {
+		t.Errorf("expected a SilentExit marker (no extra error line), got: %v", err)
 	}
 	if !strings.Contains(stdout.String(), "FAILED") {
 		t.Errorf("stdout = %q, want FAILED status line for the bad app", stdout.String())

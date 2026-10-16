@@ -184,7 +184,9 @@ func (c *UpdateCmd) Run(g *Globals) error {
 	)
 
 	if failed > 0 {
-		return fmt.Errorf("%d of %d app(s) failed to update", failed, len(results))
+		// The FAILED summary above already reports the failure; exit
+		// non-zero without printing another error line.
+		return SilentExit{}
 	}
 	return nil
 }
@@ -438,6 +440,13 @@ func (c *UpdateCmd) updateApp(
 
 	return "ok", configChanged || baseChanged, details, nil
 }
+
+// SilentExit is a marker error: the command has already reported the
+// failure in its own output, so the CLI should exit non-zero without
+// printing an additional error line. main.go special-cases it.
+type SilentExit struct{}
+
+func (SilentExit) Error() string { return "" }
 
 // writePreserveMode writes data to path, preserving the file mode of an
 // existing file and defaulting to 0644 for new files.
