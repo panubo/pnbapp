@@ -75,7 +75,6 @@ func Watch(ctx context.Context, opts *WatchOptions) error {
 		if err := sleep(ctx, opts.Interval); err != nil {
 			return err
 		}
-		log(">> Checking for updates...")
 		latest, err := LatestTag(ctx, opts.Repo)
 		if err != nil {
 			return fmt.Errorf("failed to list tags: %w", err)

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/panubo/pnbapp/internal/testutil"
 )
@@ -487,4 +488,23 @@ func TestReadVersionFile(t *testing.T) {
 			t.Errorf("malformed: got (%d, %v), want (0, nil)", n, err)
 		}
 	})
+}
+
+func TestTimestamped(t *testing.T) {
+	var buf bytes.Buffer
+	ts := timestamped(bundleLogf(&buf))
+	ts(">> Pull complete (tag %d)", 42)
+	out := buf.String()
+
+	open := strings.Index(out, "[")
+	closeIdx := strings.Index(out, "]")
+	if open != 0 || closeIdx < 1 {
+		t.Fatalf("expected a leading [timestamp], got %q", out)
+	}
+	if _, err := time.Parse(watchTimeLayout, out[1:closeIdx]); err != nil {
+		t.Fatalf("timestamp does not parse as %q: %q (%v)", watchTimeLayout, out[1:closeIdx], err)
+	}
+	if msg := out[closeIdx+1:]; msg != " >> Pull complete (tag 42)\n" {
+		t.Errorf("message after timestamp = %q, want %q", msg, ">> Pull complete (tag 42)\n")
+	}
 }

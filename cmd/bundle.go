@@ -138,6 +138,19 @@ func bundleLogf(stderr io.Writer) bundle.Logf {
 	}
 }
 
+// watchTimeLayout is the timestamp format prepended to every line of
+// `bundle watch` output.
+const watchTimeLayout = "2006-01-02 15:04:05"
+
+// timestamped wraps a bundle logger, prefixing every line with the current
+// time in brackets. Used by `bundle watch`, which runs for a long time, so
+// each line can be located in logs.
+func timestamped(logf bundle.Logf) bundle.Logf {
+	return func(format string, args ...any) {
+		logf("["+time.Now().Format(watchTimeLayout)+"] "+format, args...)
+	}
+}
+
 // readBundleConfig loads and validates the bundle config from a file.
 func readBundleConfig(path string) (*bundle.Config, error) {
 	return bundle.ReadFile(path)
@@ -314,7 +327,7 @@ func (c *BundleWatchCmd) Run(g *Globals) error {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
-	logf := bundleLogf(stderr)
+	logf := timestamped(bundleLogf(stderr))
 
 	cfg, err := readBundleConfig(defaultBundleConfigPath(c.ConfigPath, "."))
 	if err != nil {
