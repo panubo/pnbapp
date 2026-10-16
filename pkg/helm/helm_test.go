@@ -15,7 +15,7 @@ import (
 
 func TestVerifyVersion(t *testing.T) {
 	t.Run("valid v3", func(t *testing.T) {
-		testutil.NewRunner(t).On(
+		testutil.NewStubRunner(t).On(
 			"helm",
 			func(...string) ([]byte, error) {
 				return []byte(`version.BuildInfo{Version:"v3.19.5"}`), nil
@@ -28,7 +28,7 @@ func TestVerifyVersion(t *testing.T) {
 	})
 
 	t.Run("invalid version", func(t *testing.T) {
-		testutil.NewRunner(t).On(
+		testutil.NewStubRunner(t).On(
 			"helm",
 			func(...string) ([]byte, error) {
 				return []byte(`version.BuildInfo{Version:"v4.0.0"}`), nil
@@ -45,7 +45,7 @@ func TestVerifyVersion(t *testing.T) {
 	})
 
 	t.Run("missing binary", func(t *testing.T) {
-		testutil.NewRunner(t).On(
+		testutil.NewStubRunner(t).On(
 			"helm",
 			func(...string) ([]byte, error) {
 				return nil, errors.New("executable file not found")
@@ -60,7 +60,7 @@ func TestVerifyVersion(t *testing.T) {
 
 func TestVerifySecretsPlugin(t *testing.T) {
 	t.Run("secrets plugin installed", func(t *testing.T) {
-		testutil.NewRunner(t).On(
+		testutil.NewStubRunner(t).On(
 			"helm",
 			func(...string) ([]byte, error) { return []byte("secrets\t4.6.5\n"), nil },
 			"plugin",
@@ -71,7 +71,7 @@ func TestVerifySecretsPlugin(t *testing.T) {
 	})
 
 	t.Run("secrets plugin missing", func(t *testing.T) {
-		testutil.NewRunner(t).On(
+		testutil.NewStubRunner(t).On(
 			"helm",
 			func(...string) ([]byte, error) { return []byte("diff\t3.15.11\n"), nil },
 			"plugin",
@@ -89,7 +89,7 @@ func TestVerifySecretsPlugin(t *testing.T) {
 
 func TestVerifyDiffPlugin(t *testing.T) {
 	t.Run("valid diff version", func(t *testing.T) {
-		testutil.NewRunner(t).On(
+		testutil.NewStubRunner(t).On(
 			"helm",
 			func(...string) ([]byte, error) { return []byte("diff\t3.15.11\n"), nil },
 			"plugin",
@@ -100,7 +100,7 @@ func TestVerifyDiffPlugin(t *testing.T) {
 	})
 
 	t.Run("invalid older diff version", func(t *testing.T) {
-		testutil.NewRunner(t).On(
+		testutil.NewStubRunner(t).On(
 			"helm",
 			func(...string) ([]byte, error) { return []byte("diff\t3.6.9\n"), nil },
 			"plugin",
@@ -116,7 +116,7 @@ func TestVerifyDiffPlugin(t *testing.T) {
 	})
 
 	t.Run("diff plugin missing", func(t *testing.T) {
-		testutil.NewRunner(t).On(
+		testutil.NewStubRunner(t).On(
 			"helm",
 			func(...string) ([]byte, error) { return []byte("secrets\t4.6.5\n"), nil },
 			"plugin",
@@ -251,7 +251,7 @@ func assertSubsequence(t *testing.T, args []string, expected ...string) {
 }
 
 func TestBuildTemplateArgs(t *testing.T) {
-	testutil.NewRunner(t).
+	testutil.NewStubRunner(t).
 		On("git", func(...string) ([]byte, error) { return []byte("/my/git/repo"), nil },
 			"rev-parse", "--show-toplevel").
 		On("git", func(...string) ([]byte, error) {
@@ -288,7 +288,7 @@ func TestBuildTemplateArgs(t *testing.T) {
 
 func TestBuildTemplateArgs_ChartSources(t *testing.T) {
 	t.Run("OCI registry", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte("/my/git/repo"), nil },
 				"rev-parse", "--show-toplevel").
 			On("git", func(...string) ([]byte, error) {
@@ -309,7 +309,7 @@ func TestBuildTemplateArgs_ChartSources(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte(tempDir), nil },
 				"rev-parse", "--show-toplevel").
 			On("git", func(...string) ([]byte, error) {
@@ -327,7 +327,7 @@ func TestBuildTemplateArgs_ChartSources(t *testing.T) {
 	t.Run("Local chart missing", func(t *testing.T) {
 		tempDir := t.TempDir()
 
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte(tempDir), nil },
 				"rev-parse", "--show-toplevel").
 			On("git", func(...string) ([]byte, error) {
@@ -353,7 +353,7 @@ func TestBuildTemplateArgs_ValuesFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte(tempDir), nil },
 				"rev-parse", "--show-toplevel").
 			On("git", func(...string) ([]byte, error) {
@@ -381,7 +381,7 @@ func TestBuildTemplateArgs_ValuesFiles(t *testing.T) {
 	t.Run("Extra values file missing", func(t *testing.T) {
 		tempDir := t.TempDir()
 
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte(tempDir), nil },
 				"rev-parse", "--show-toplevel").
 			On("git", func(...string) ([]byte, error) {
@@ -412,7 +412,7 @@ func TestBuildTemplateArgs_ValuesFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte(tempDir), nil },
 				"rev-parse", "--show-toplevel").
 			On("git", func(...string) ([]byte, error) {
@@ -441,7 +441,7 @@ func TestBuildTemplateArgs_ValuesFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte(tempDir), nil },
 				"rev-parse", "--show-toplevel").
 			On("git", func(...string) ([]byte, error) {
@@ -474,7 +474,7 @@ func TestBuildTemplateArgs_ValuesFiles(t *testing.T) {
 
 	t.Run("SkipCrds omits include-crds", func(t *testing.T) {
 		skip := true
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte("/my/git/repo"), nil },
 				"rev-parse", "--show-toplevel").
 			On("git", func(...string) ([]byte, error) {
@@ -502,7 +502,7 @@ func TestBuildTemplateArgs_ValuesFiles(t *testing.T) {
 }
 
 func TestBuildLegacyTemplateArgs(t *testing.T) {
-	testutil.NewRunner(t).
+	testutil.NewStubRunner(t).
 		On("git", func(...string) ([]byte, error) { return []byte("/my/git/repo"), nil },
 			"rev-parse", "--show-toplevel")
 
@@ -544,7 +544,7 @@ func TestBuildLegacyTemplateArgs(t *testing.T) {
 }
 
 func TestBuildLegacyTemplateArgs_Defaults(t *testing.T) {
-	testutil.NewRunner(t).
+	testutil.NewStubRunner(t).
 		On("git", func(...string) ([]byte, error) { return []byte("/my/git/repo"), nil },
 			"rev-parse", "--show-toplevel")
 
@@ -577,7 +577,7 @@ func TestBuildLegacyTemplateArgs_ForceSecrets(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte(tempDir), nil },
 				"rev-parse", "--show-toplevel")
 
@@ -602,7 +602,7 @@ func TestBuildLegacyTemplateArgs_ForceSecrets(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte(tempDir), nil },
 				"rev-parse", "--show-toplevel")
 
@@ -629,7 +629,7 @@ func TestBuildLegacyTemplateArgs_ForceSecrets(t *testing.T) {
 
 func TestBuildInstallArgs(t *testing.T) {
 	t.Run("upgrade install with create namespace", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte("/my/git/repo"), nil },
 				"rev-parse", "--show-toplevel").
 			On("git", func(...string) ([]byte, error) {
@@ -653,7 +653,7 @@ func TestBuildInstallArgs(t *testing.T) {
 	})
 
 	t.Run("diff mode omits create namespace", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte("/my/git/repo"), nil },
 				"rev-parse", "--show-toplevel").
 			On("git", func(...string) ([]byte, error) {
@@ -676,7 +676,7 @@ func TestBuildInstallArgs(t *testing.T) {
 	})
 
 	t.Run("OCI registry", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("git", func(...string) ([]byte, error) { return []byte("/my/git/repo"), nil },
 				"rev-parse", "--show-toplevel").
 			On("git", func(...string) ([]byte, error) {

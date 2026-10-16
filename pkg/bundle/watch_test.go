@@ -41,7 +41,7 @@ func (c *captureLogs) Logf(format string, args ...any) {
 func (c *captureLogs) String() string { return c.buf.String() }
 
 func TestWatch_PullsNewerTag(t *testing.T) {
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("oras", func(...string) ([]byte, error) {
 		return []byte("5\n"), nil
 	}, "repo", "tags")
@@ -81,7 +81,7 @@ func TestWatch_PullsNewerTag(t *testing.T) {
 // appliance whose recorded version already matches the latest published tag
 // does not perform an initial pull.
 func TestWatch_SkipsInitialPullWhenCurrent(t *testing.T) {
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("oras", func(...string) ([]byte, error) {
 		return []byte("5\n"), nil
 	}, "repo", "tags")
@@ -119,7 +119,7 @@ func TestWatch_SkipsInitialPullWhenCurrent(t *testing.T) {
 // TestWatch_PullsWhenVersionBehind verifies that a recorded version older than
 // the latest tag still triggers the initial pull.
 func TestWatch_PullsWhenVersionBehind(t *testing.T) {
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("oras", func(...string) ([]byte, error) {
 		return []byte("5\n"), nil
 	}, "repo", "tags")
@@ -156,7 +156,7 @@ func TestWatch_PullsWhenVersionBehind(t *testing.T) {
 }
 
 func TestWatch_NoUpdate(t *testing.T) {
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("oras", func(...string) ([]byte, error) {
 		return []byte("3\n"), nil
 	}, "repo", "tags")
@@ -191,7 +191,7 @@ func TestWatch_NoUpdate(t *testing.T) {
 }
 
 func TestWatch_PullFailuresAreNotFatal(t *testing.T) {
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("oras", func(...string) ([]byte, error) {
 		return []byte("9\n"), nil
 	}, "repo", "tags")
@@ -230,7 +230,7 @@ func TestWatch_PullFailuresAreNotFatal(t *testing.T) {
 }
 
 func TestWatch_ListTagsErrorIsFatal(t *testing.T) {
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("oras", func(...string) ([]byte, error) {
 		return nil, errors.New("boom")
 	}, "repo", "tags")

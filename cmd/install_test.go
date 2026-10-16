@@ -14,7 +14,7 @@ import (
 
 // newInstallEnv creates a temp app dir with the given config content and the
 // standard helm/git pre-flight handlers.
-func newInstallEnv(t *testing.T, cfgContent string) (*testutil.Runner, string) {
+func newInstallEnv(t *testing.T, cfgContent string) (*testutil.StubRunner, string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "apps", "prod", "test-app")
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -25,7 +25,7 @@ func newInstallEnv(t *testing.T, cfgContent string) (*testutil.Runner, string) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	r := testutil.NewRunner(t).HelmGitDefaults(t.TempDir(), "apps/prod/test-app/")
+	r := testutil.NewStubRunner(t).HelmGitDefaults(t.TempDir(), "apps/prod/test-app/")
 	return r, dir
 }
 
@@ -159,7 +159,7 @@ func TestInstallCmdRun_LegacyK8sContextFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	testutil.NewRunner(t).
+	testutil.NewStubRunner(t).
 		HelmGitDefaults(t.TempDir(), "apps/prod/test-app/").
 		On("kubectl", func(...string) ([]byte, error) {
 			return []byte(`{"clusters":[{"name":"actual-cluster"}]}`), nil
@@ -188,7 +188,7 @@ func TestInstallCmdRun_LegacyK8sContextSkip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := testutil.NewRunner(t).HelmGitDefaults(t.TempDir(), "apps/prod/test-app/")
+	r := testutil.NewStubRunner(t).HelmGitDefaults(t.TempDir(), "apps/prod/test-app/")
 	r.OnStream("helm", func(io.Writer, io.Writer, io.Reader, ...string) error {
 		return nil
 	}, "upgrade", "--install")
@@ -203,7 +203,7 @@ func TestInstallCmdRun_XK8sServerFailure(t *testing.T) {
 	_, dir := newInstallEnv(
 		t, "chart: mychart\nrepoURL: https://example.com/charts\nx-k8s-server: expected-cluster\n",
 	)
-	testutil.NewRunner(t).
+	testutil.NewStubRunner(t).
 		HelmGitDefaults(t.TempDir(), "apps/prod/test-app/").
 		On("kubectl", func(...string) ([]byte, error) {
 			return []byte(`{"clusters":[{"name":"actual-cluster"}]}`), nil
@@ -237,7 +237,7 @@ func TestInstallCmdRun_XK8sServerMatch(t *testing.T) {
 	_, dir := newInstallEnv(
 		t, "chart: mychart\nrepoURL: https://example.com/charts\nx-k8s-server: expected-cluster\n",
 	)
-	testutil.NewRunner(t).
+	testutil.NewStubRunner(t).
 		HelmGitDefaults(t.TempDir(), "apps/prod/test-app/").
 		On("kubectl", func(...string) ([]byte, error) {
 			return []byte(`{"clusters":[{"name":"expected-cluster"}]}`), nil
@@ -254,7 +254,7 @@ func TestInstallCmdRun_XK8sServerMatch(t *testing.T) {
 
 func TestCheckCurrentK8sClusterName(t *testing.T) {
 	t.Run("no cluster configuration", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("kubectl", func(...string) ([]byte, error) {
 				return []byte(`{"clusters":[]}`), nil
 			}, "config", "view")
@@ -269,7 +269,7 @@ func TestCheckCurrentK8sClusterName(t *testing.T) {
 	})
 
 	t.Run("kubectl failure", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("kubectl", func(...string) ([]byte, error) {
 				return nil, io.ErrUnexpectedEOF
 			}, "config", "view")
@@ -280,7 +280,7 @@ func TestCheckCurrentK8sClusterName(t *testing.T) {
 	})
 
 	t.Run("invalid JSON", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("kubectl", func(...string) ([]byte, error) {
 				return []byte("not json"), nil
 			}, "config", "view")
@@ -293,7 +293,7 @@ func TestCheckCurrentK8sClusterName(t *testing.T) {
 
 func TestGetInClusterImageTag(t *testing.T) {
 	t.Run("valid nested path", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("helm", func(...string) ([]byte, error) {
 				return []byte(`{"image":{"tag":"v9.9.9"}}`), nil
 			}, "get", "values")
@@ -308,7 +308,7 @@ func TestGetInClusterImageTag(t *testing.T) {
 	})
 
 	t.Run("path not found in values", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("helm", func(...string) ([]byte, error) {
 				return []byte(`{"image":{"tag":"v9.9.9"}}`), nil
 			}, "get", "values")
@@ -323,7 +323,7 @@ func TestGetInClusterImageTag(t *testing.T) {
 	})
 
 	t.Run("path resolves to nil", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("helm", func(...string) ([]byte, error) {
 				return []byte(`{"image":{"tag":null}}`), nil
 			}, "get", "values")
@@ -338,7 +338,7 @@ func TestGetInClusterImageTag(t *testing.T) {
 	})
 
 	t.Run("non-string value", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("helm", func(...string) ([]byte, error) {
 				return []byte(`{"image":{"tag":12345}}`), nil
 			}, "get", "values")
@@ -353,7 +353,7 @@ func TestGetInClusterImageTag(t *testing.T) {
 	})
 
 	t.Run("helm get values failure", func(t *testing.T) {
-		testutil.NewRunner(t).
+		testutil.NewStubRunner(t).
 			On("helm", func(...string) ([]byte, error) {
 				return nil, io.ErrUnexpectedEOF
 			}, "get", "values")
@@ -393,7 +393,7 @@ func TestInstallCmdRun_ReinstallWithTagPathErrors(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		testutil.NewRunner(t).HelmGitDefaults(t.TempDir(), "apps/prod/test-app/")
+		testutil.NewStubRunner(t).HelmGitDefaults(t.TempDir(), "apps/prod/test-app/")
 
 		cmd := &InstallCmd{Path: dir, Reinstall: true}
 		err := cmd.Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})

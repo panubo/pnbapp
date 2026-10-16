@@ -32,18 +32,18 @@ type CommandRunner interface {
 	) error
 }
 
-// RealCommandRunner executes real system subprocesses.
-type RealCommandRunner struct{}
+// ExecRunner executes real system subprocesses via os/exec.
+type ExecRunner struct{}
 
 // Run runs a command and returns its stdout. On a non-zero exit the error is
 // enriched with the child's stderr so failure diagnostics are not lost.
-func (r *RealCommandRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+func (r *ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return r.run(ctx, "", name, args...)
 }
 
 // RunIn runs a command with dir as its working directory and returns its
 // stdout. On a non-zero exit the error is enriched with the child's stderr.
-func (r *RealCommandRunner) RunIn(
+func (r *ExecRunner) RunIn(
 	ctx context.Context,
 	dir, name string,
 	args ...string,
@@ -52,7 +52,7 @@ func (r *RealCommandRunner) RunIn(
 }
 
 // run executes the command (in dir when set), capturing stdout and stderr.
-func (r *RealCommandRunner) run(
+func (r *ExecRunner) run(
 	ctx context.Context,
 	dir, name string,
 	args ...string,
@@ -85,7 +85,7 @@ func (r *RealCommandRunner) run(
 }
 
 // RunStream runs a command streaming stdout, stderr, and optional stdin.
-func (r *RealCommandRunner) RunStream(
+func (r *ExecRunner) RunStream(
 	ctx context.Context,
 	stdout, stderr io.Writer,
 	stdin io.Reader,
@@ -116,4 +116,4 @@ func (r *RealCommandRunner) RunStream(
 }
 
 // Runner is the globally active CommandRunner. It can be overridden in unit tests.
-var Runner CommandRunner = &RealCommandRunner{}
+var Runner CommandRunner = &ExecRunner{}

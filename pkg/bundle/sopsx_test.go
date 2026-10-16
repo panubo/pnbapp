@@ -120,9 +120,9 @@ func TestCheckDocs(t *testing.T) {
 // stubSops registers sops handlers: filestatus reports not-encrypted, and
 // -e/-i and -d -i calls are simulated by rewriting the target file with a
 // marker prefix. It records the sops calls for assertion.
-func stubSops(t *testing.T, marker string) *testutil.Runner {
+func stubSops(t *testing.T, marker string) *testutil.StubRunner {
 	t.Helper()
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("sops", func(args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		switch {
@@ -269,7 +269,7 @@ func TestProcessDir_Encrypt_SeparatorPreservedWhenSopsStripsIt(t *testing.T) {
 	}
 
 	marker := "ENCRYPTED(sep)"
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("sops", func(args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		switch {
@@ -316,7 +316,7 @@ func TestProcessDir_EncryptAlreadyEncrypted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("sops", func(args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		switch {
@@ -415,7 +415,7 @@ func TestProcessDir_ListError(t *testing.T) {
 	if err := writeFile(dir+"/list.yaml", listDoc); err != nil {
 		t.Fatal(err)
 	}
-	testutil.NewRunner(t)
+	testutil.NewStubRunner(t)
 
 	for _, mode := range []SopsMode{EncryptMode, DecryptMode} {
 		if err := ProcessDir(context.Background(), dir, mode, nil, nil); err == nil ||
@@ -431,7 +431,7 @@ func TestProcessDir_ParseError(t *testing.T) {
 	if err := writeFile(dir+"/bad.yaml", ": bad [yaml\n"); err != nil {
 		t.Fatal(err)
 	}
-	testutil.NewRunner(t)
+	testutil.NewStubRunner(t)
 
 	if err := ProcessDir(context.Background(), dir, EncryptMode, nil, nil); err == nil {
 		t.Error("expected parse error")
@@ -440,7 +440,7 @@ func TestProcessDir_ParseError(t *testing.T) {
 
 func TestFileIsSopsEncrypted(t *testing.T) {
 
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("sops", func(args ...string) ([]byte, error) {
 		if !strings.Contains(strings.Join(args, " "), "filestatus") {
 			t.Fatalf("unexpected sops args: %v", args)

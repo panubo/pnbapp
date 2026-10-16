@@ -79,7 +79,7 @@ func TestParseShellValue(t *testing.T) {
 func TestParseLegacyConfigFile_ChartsRoot(t *testing.T) {
 	tempDir := t.TempDir()
 
-	testutil.NewRunner(t).
+	testutil.NewStubRunner(t).
 		On("git", func(...string) ([]byte, error) { return []byte(tempDir), nil },
 			"rev-parse", "--show-toplevel")
 

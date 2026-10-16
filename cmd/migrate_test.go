@@ -25,7 +25,7 @@ func newMigrateEnv(t *testing.T, shContent string) string {
 	); err != nil {
 		t.Fatal(err)
 	}
-	r := testutil.NewRunner(t).
+	r := testutil.NewStubRunner(t).
 		On("helm", func(...string) ([]byte, error) {
 			return []byte(helmRepoListJSON), nil
 		}, "repo", "list")

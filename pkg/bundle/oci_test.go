@@ -10,7 +10,7 @@ import (
 )
 
 func TestListTags(t *testing.T) {
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("oras", func(args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		if !strings.Contains(joined, "repo") || !strings.Contains(joined, "tags") {
@@ -35,7 +35,7 @@ func TestListTags(t *testing.T) {
 }
 
 func TestListTags_Error(t *testing.T) {
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("oras", func(...string) ([]byte, error) {
 		return nil, errors.New("boom")
 	}, "repo", "tags")
@@ -45,7 +45,7 @@ func TestListTags_Error(t *testing.T) {
 }
 
 func TestLatestTag(t *testing.T) {
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("oras", func(...string) ([]byte, error) {
 		return []byte("1\n3\nv2\n10\n-1\n0\njunk\n"), nil
 	}, "repo", "tags")
@@ -60,7 +60,7 @@ func TestLatestTag(t *testing.T) {
 }
 
 func TestLatestTag_Empty(t *testing.T) {
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	r.On("oras", func(...string) ([]byte, error) {
 		return []byte(""), nil
 	}, "repo", "tags")
@@ -91,7 +91,7 @@ func TestTagToolingAvailable(t *testing.T) {
 
 func TestPush(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		r := testutil.NewRunner(t)
+		r := testutil.NewStubRunner(t)
 		r.On("oras", func(args ...string) ([]byte, error) {
 			joined := strings.Join(args, " ")
 			for _, want := range []string{
@@ -120,7 +120,7 @@ func TestPush(t *testing.T) {
 	})
 
 	t.Run("error", func(t *testing.T) {
-		r := testutil.NewRunner(t)
+		r := testutil.NewStubRunner(t)
 		r.On("oras", func(...string) ([]byte, error) { return nil, errors.New("boom") })
 		if err := Push(context.Background(), "repo", 7, "/scratch"); err == nil {
 			t.Error("expected error")
@@ -130,7 +130,7 @@ func TestPush(t *testing.T) {
 
 func TestPull(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		r := testutil.NewRunner(t)
+		r := testutil.NewStubRunner(t)
 		r.On("oras", func(args ...string) ([]byte, error) {
 			joined := strings.Join(args, " ")
 			for _, want := range []string{"pull", "repo:7", "-o", "/scratch"} {
@@ -146,7 +146,7 @@ func TestPull(t *testing.T) {
 	})
 
 	t.Run("error", func(t *testing.T) {
-		r := testutil.NewRunner(t)
+		r := testutil.NewStubRunner(t)
 		r.On("oras", func(...string) ([]byte, error) { return nil, errors.New("boom") })
 		if err := Pull(context.Background(), "repo", 7, "/scratch"); err == nil {
 			t.Error("expected error")

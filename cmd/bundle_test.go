@@ -71,7 +71,7 @@ func setupBundleSource(t *testing.T) string {
 	return src
 }
 
-func mockOrasTags(t *testing.T, r *testutil.Runner, tag string) {
+func mockOrasTags(t *testing.T, r *testutil.StubRunner, tag string) {
 	t.Helper()
 	fakeToolOnPath(t, "oras")
 	r.On("oras", func(...string) ([]byte, error) {
@@ -99,7 +99,7 @@ func TestBundlePushCmdRun_UnencryptedSecretsBlocked(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(src, "secret.yaml"),
 		[]byte("apiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n"), 0o600)
 
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	mockOrasTags(t, r, "3")
 
 	var stdout bytes.Buffer
@@ -120,7 +120,7 @@ func TestBundlePushCmdRun_UnencryptedSecretsAllowed(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(src, "secret.yaml"),
 		[]byte("apiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n"), 0o600)
 
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	mockOrasTags(t, r, "3")
 	r.On("oras", func(args ...string) ([]byte, error) {
 		for _, want := range []string{"push", "registry.example.com/acme/bundle:4"} {
@@ -147,7 +147,7 @@ func TestBundlePushCmdRun_UnencryptedSecretsAllowed(t *testing.T) {
 func TestBundlePushCmdRun_Encrypted(t *testing.T) {
 	src := setupBundleSource(t)
 
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	mockOrasTags(t, r, "2")
 	// sops filestatus: not encrypted; -e: no-op success.
 	r.On("sops", func(...string) ([]byte, error) {
@@ -179,7 +179,7 @@ func TestBundlePushCmdRun_Dryrun(t *testing.T) {
 	_ = os.Chdir(t.TempDir())
 	t.Cleanup(func() { _ = os.Chdir(oldWd) })
 
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	mockOrasTags(t, r, "0")
 	r.On("sops", func(...string) ([]byte, error) {
 		return []byte(`{"encrypted":false}`), nil
@@ -226,7 +226,7 @@ func TestBundlePushCmdRun_DryrunTemplatesApps(t *testing.T) {
 		[]byte("chart: mychart\ndestNamespace: dry-ns\n"), 0o600)
 	writeBundleConfig(t, src, "repo: registry.example.com/acme/bundle\n")
 
-	r := testutil.NewRunner(t).HelmGitDefaults(root, "myapp/")
+	r := testutil.NewStubRunner(t).HelmGitDefaults(root, "myapp/")
 	r.OnStream("helm", func(stdout, stderr io.Writer, stdin io.Reader, args ...string) error {
 		_, _ = stdout.Write([]byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: dry-cm\n"))
 		return nil
@@ -309,7 +309,7 @@ func tarballEntry(t *testing.T, tarball, name string) string {
 
 func TestBundlePushCmdRun_MissingConfig(t *testing.T) {
 	src := t.TempDir()
-	testutil.NewRunner(t)
+	testutil.NewStubRunner(t)
 	cmd := &BundlePushCmd{Path: src}
 	err := cmd.Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "failed to open bundle config") {
@@ -323,7 +323,7 @@ func TestBundlePullCmdRun(t *testing.T) {
 	versionFile := filepath.Join(base, "VERSION")
 	configPath := writeBundleConfig(t, base, "repo: registry.example.com/acme/bundle\n")
 
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	mockOrasTags(t, r, "7")
 	// oras pull: materialize a manifests/ dir with a file in the scratch dir.
 	r.On("oras", func(args ...string) ([]byte, error) {
@@ -365,7 +365,7 @@ func TestBundlePullCmdRun_NoTag(t *testing.T) {
 	base := t.TempDir()
 	configPath := writeBundleConfig(t, base, "repo: registry.example.com/acme/bundle\n")
 
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	mockOrasTags(t, r, "")
 
 	cmd := &BundlePullCmd{
@@ -384,7 +384,7 @@ func TestBundlePullCmdRun_MissingDest(t *testing.T) {
 	// Config without pull.destDir and no --dest flag.
 	configPath := writeBundleConfig(t, base, "repo: registry.example.com/acme/bundle\n")
 
-	testutil.NewRunner(t)
+	testutil.NewStubRunner(t)
 	cmd := &BundlePullCmd{ConfigPath: configPath, VersionFile: filepath.Join(base, "V")}
 	err := cmd.Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "dest dir is required") {
@@ -396,7 +396,7 @@ func TestBundlePullCmdRun_MissingVersionFile(t *testing.T) {
 	base := t.TempDir()
 	configPath := writeBundleConfig(t, base, "repo: registry.example.com/acme/bundle\n")
 
-	testutil.NewRunner(t)
+	testutil.NewStubRunner(t)
 	cmd := &BundlePullCmd{ConfigPath: configPath, Dest: filepath.Join(base, "dest")}
 	err := cmd.Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "version file is required") {
@@ -413,7 +413,7 @@ func TestBundleInfoCmdRun(t *testing.T) {
 		"pull:\n  destDir: "+filepath.Join(base, "dest")+
 		"\n  versionFile: "+versionFile+"\n")
 
-	r := testutil.NewRunner(t)
+	r := testutil.NewStubRunner(t)
 	mockOrasTags(t, r, "9")
 
 	var stdout bytes.Buffer

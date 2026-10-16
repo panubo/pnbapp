@@ -18,7 +18,7 @@ import (
 // registers the standard helm/git pre-flight handlers. The app dir sits at
 // <root>/apps/prod/test-app so that generated names are deterministic
 // ("test-app"). It returns the runner and the app dir.
-func newTemplateEnv(t *testing.T, cfgContent string) (*testutil.Runner, string) {
+func newTemplateEnv(t *testing.T, cfgContent string) (*testutil.StubRunner, string) {
 	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, "apps", "prod", "test-app")
@@ -32,13 +32,13 @@ func newTemplateEnv(t *testing.T, cfgContent string) (*testutil.Runner, string) 
 			t.Fatal(err)
 		}
 	}
-	r := testutil.NewRunner(t).HelmGitDefaults(root, "apps/prod/test-app/")
+	r := testutil.NewStubRunner(t).HelmGitDefaults(root, "apps/prod/test-app/")
 	return r, dir
 }
 
 // helmTemplateStream registers a helm template RunStream handler that writes
 // the given manifest to stdout.
-func helmTemplateStream(r *testutil.Runner, manifest string) *testutil.Runner {
+func helmTemplateStream(r *testutil.StubRunner, manifest string) *testutil.StubRunner {
 	return r.OnStream("helm", func(
 		stdout, stderr io.Writer, stdin io.Reader, args ...string,
 	) error {
@@ -360,7 +360,7 @@ x-inject-namespace: true
 
 func TestTemplateCmdRun_ImageTagInjections(t *testing.T) {
 	dir := t.TempDir()
-	r := testutil.NewRunner(t).HelmGitDefaults("/my/git/repo", "apps/prod/test-app/")
+	r := testutil.NewStubRunner(t).HelmGitDefaults("/my/git/repo", "apps/prod/test-app/")
 	helmTemplateStream(r, podManifest)
 
 	t.Run("Modern config - missing image tag CLI arg", func(t *testing.T) {
@@ -655,7 +655,7 @@ func TestTemplateCmdRun_Kubeconform(t *testing.T) {
 }`
 
 	t.Run("Enabled successfully", func(t *testing.T) {
-		r := testutil.NewRunner(t).HelmGitDefaults("/my/git/repo", "apps/prod/test-app/")
+		r := testutil.NewStubRunner(t).HelmGitDefaults("/my/git/repo", "apps/prod/test-app/")
 		helmTemplateStream(r, validPod)
 		r.OnStream("kubeconform", func(
 			stdout, stderr io.Writer, stdin io.Reader, args ...string,
@@ -692,7 +692,7 @@ func TestTemplateCmdRun_Kubeconform(t *testing.T) {
 	})
 
 	t.Run("Disabled", func(t *testing.T) {
-		r := testutil.NewRunner(t).HelmGitDefaults("/my/git/repo", "apps/prod/test-app/")
+		r := testutil.NewStubRunner(t).HelmGitDefaults("/my/git/repo", "apps/prod/test-app/")
 		helmTemplateStream(r, validPod)
 
 		var stdoutBuf, stderrBuf bytes.Buffer
@@ -706,7 +706,7 @@ func TestTemplateCmdRun_Kubeconform(t *testing.T) {
 	})
 
 	t.Run("Failure outputs error and exits non-zero", func(t *testing.T) {
-		r := testutil.NewRunner(t).HelmGitDefaults("/my/git/repo", "apps/prod/test-app/")
+		r := testutil.NewStubRunner(t).HelmGitDefaults("/my/git/repo", "apps/prod/test-app/")
 		helmTemplateStream(r, validPod)
 		r.OnStream("kubeconform", func(
 			stdout, stderr io.Writer, stdin io.Reader, args ...string,
