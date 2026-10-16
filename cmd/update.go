@@ -54,7 +54,12 @@ func (c *UpdateCmd) Help() string {
     apps/cluster1/prometheus  ok      config.yaml updated, values-base.yaml replaced
     apps/cluster1/legacy      FAILED  no x-pnb-ref found in config.yaml
 
-    Summary: 3 app(s) — 1 updated, 1 up to date, 1 failed
+  A summary line is appended for multiple pnbapps when all succeed:
+
+    Summary: 3 app(s) — 1 updated, 2 up to date, 0 failed
+
+  When any pnbapp fails, no summary line is printed; the command exits
+  non-zero with "N of M app(s) failed to update".
 
 Prerequisites:
   - none; this command only reads and writes local files.
@@ -145,6 +150,12 @@ func (c *UpdateCmd) Run(g *Globals) error {
 		_, _ = fmt.Fprintf(stdout, "%-*s  %-6s  %s\n", width+2, r.dir, status, details)
 	}
 
+	if failed > 0 {
+		// The error line is the summary for a failed run; printing the
+		// Summary line as well would be redundant.
+		return fmt.Errorf("%d of %d app(s) failed to update", failed, len(results))
+	}
+
 	if len(results) > 1 {
 		changedLabel := "updated"
 		if g.DryRun {
@@ -155,10 +166,6 @@ func (c *UpdateCmd) Run(g *Globals) error {
 			"\nSummary: %d app(s) — %d %s, %d up to date, %d failed\n",
 			len(results), updated, changedLabel, unchanged, failed,
 		)
-	}
-
-	if failed > 0 {
-		return fmt.Errorf("%d of %d app(s) failed to update", failed, len(results))
 	}
 	return nil
 }
@@ -291,17 +298,16 @@ func (c *UpdateCmd) updateApp(
 		)
 	}
 
+	// The reference app is valid only when the directory exists AND contains
+	// a config.yaml; both cases produce the same user-facing error.
 	refDir := filepath.Join(c.Ref, pnbRef)
-	refInfo, err := os.Stat(refDir)
-	if err != nil || !refInfo.IsDir() {
-		return false, "", fmt.Errorf(
-			"reference app %q not found under --ref %q",
-			pnbRef,
-			rel(c.Ref),
-		)
+	refConfigPath := filepath.Join(refDir, "config.yaml")
+	refInfo, refErr := os.Stat(refDir)
+	_, refCfgErr := os.Stat(refConfigPath)
+	if refErr != nil || !refInfo.IsDir() || refCfgErr != nil {
+		return false, "", fmt.Errorf("reference app %q not found in reference", pnbRef)
 	}
 
-	refConfigPath := filepath.Join(refDir, "config.yaml")
 	refConfigBytes, err := os.ReadFile(filepath.Clean(refConfigPath))
 	if err != nil {
 		return false, "", fmt.Errorf("failed to read reference config %s: %w", refConfigPath, err)

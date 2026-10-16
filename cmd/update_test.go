@@ -230,8 +230,34 @@ func TestUpdateCmdRun_ReferenceAppNotFound(t *testing.T) {
 
 	err = (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
 		&Globals{Stdout: io.Discard, Stderr: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "reference app") {
-		t.Errorf("expected reference app error, got: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "not found in reference") {
+		t.Errorf("expected 'not found in reference' error, got: %v", err)
+	}
+}
+
+func TestUpdateCmdRun_ReferenceAppDirWithoutConfig(t *testing.T) {
+	appDir, refRoot, _ := newUpdateEnv(t)
+
+	// The reference directory exists but has no config.yaml; it must produce
+	// the same "not found in reference" error as a missing directory.
+	emptyRefApp := filepath.Join(refRoot, "apps", "no-config")
+	if err := os.MkdirAll(emptyRefApp, 0o700); err != nil {
+		t.Fatalf("failed to create empty reference app: %v", err)
+	}
+	appCfg := filepath.Join(appDir, "config.yaml")
+	// #nosec G306 -- test fixture file inside t.TempDir
+	if err := os.WriteFile(
+		appCfg,
+		[]byte("x-pnb-ref: apps/no-config\nchart: argocd\n"),
+		0o600,
+	); err != nil {
+		t.Fatalf("failed to write config: %v", err)
+	}
+
+	err := (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
+		&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "not found in reference") {
+		t.Errorf("expected 'not found in reference' error, got: %v", err)
 	}
 }
 
