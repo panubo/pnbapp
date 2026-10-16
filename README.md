@@ -267,9 +267,58 @@ Converts a legacy `config.sh` file into a modern, declarative `config.yaml` file
 | *(Presence of `extras/`)* | **`extrasDir`** | **Automated**. Sets to `true` if an `extras/` directory exists. |
 | *(Presence of SOPS)* | **`x-sops-extras`** | **Automated**. Sets to `true` if `extrasDir` is true and any `.yaml` files inside `extras/` are SOPS-encrypted. |
 
-### `pnbapp update` (NOT YET IMPLEMENTED)
+### `pnbapp update`
 
-Compares pnbapps with a reference source and updates the config.yaml and any X-base.yaml files. The reference source is read from the pnbapp local config (see `pnbapp config` below).
+Updates a pnbapp from a reference source. The reference app is located via the
+`x-pnb-ref` extension in the target pnbapp's `config.yaml`: `<ref>/<x-pnb-ref>`
+must be a directory containing the upstream copy of the app.
+
+#### Command Flags:
+- **`--ref`**: **Required**. Path to the reference source (e.g. a checked-out `reference-kubernetes` repository).
+- **`<path>`** (positional): Path to a pnbapp directory to update, or its `config.yaml` file. Multiple paths may be given.
+- **`-r`** / **`--recursive`**: Treat each `<path>` as a search root and update every pnbapp found beneath it. The search stops descending once a directory containing a `config.yaml` is found, so pnbapp-internal subdirectories (e.g. `extras/`) are never scanned.
+
+Multiple pnbapps are processed independently: an error in one (e.g. an invalid merged `config.yaml`) is reported and the remaining pnbapps are still processed, but the command exits non-zero if any pnbapp fails. Single-pnbapp invocations fail immediately with the detailed error.
+
+Output is one aligned line per pnbapp, with paths relative to the enclosing git repository root (falling back to the current directory outside a repository), followed by a summary line when more than one pnbapp is processed. Example:
+
+```text
+apps/cluster1/argocd      ok      up to date
+apps/cluster1/prometheus  ok      config.yaml updated, values-base.yaml replaced
+apps/cluster1/local-only  skipped no x-pnb-ref found in config.yaml
+apps/cluster1/legacy      FAILED  reference app "apps/legacy" not found in reference
+```
+
+Pnbapps without an `x-pnb-ref` extension are `skipped` — they are not counted as failures. A summary line is always printed, prefixed with the run outcome:
+
+```text
+Success: 4 app(s) — 1 updated, 1 up to date, 1 skipped, 0 failed
+FAILED: 4 app(s) — 0 updated, 1 up to date, 0 skipped, 3 failed
+```
+
+A failed run exits non-zero.
+
+Two files are updated:
+- **`config.yaml`** — deep-merged with `<ref>/<x-pnb-ref>/config.yaml`; on any conflict the reference value takes priority. The merged result is validated (the same checks as `pnbapp validate`) before it is written; if it fails validation nothing is written.
+- **`values-base.yaml`** — replaced with the reference copy when the reference app has one; if the reference app does not, the local copy is left untouched.
+
+Only files that actually differ are written; per-file outcomes (`updated`, `replaced`, `unchanged`, or `skipped (not in reference)` for `values-base.yaml`) appear in the per-app status line.
+
+#### Examples:
+
+```bash
+# Update the pnbapp in the current directory
+pnbapp update . --ref ~/panubo/reference-kubernetes
+
+# Update multiple pnbapps
+pnbapp update apps/cert-manager apps/prometheus --ref ~/panubo/reference-kubernetes
+
+# Recursively find and update all pnbapps under cluster directories
+pnbapp update -r apps/cluster1 apps/cluster2 --ref ~/panubo/reference-kubernetes
+
+# Preview the merged config.yaml without writing anything
+pnbapp update . --dryrun --ref ~/panubo/reference-kubernetes
+```
 
 ### `pnbapp config` (NOT YET IMPLEMENTED)
 

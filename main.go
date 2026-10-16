@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 
 	"github.com/alecthomas/kong"
@@ -54,5 +55,13 @@ func main() {
 	sys.Verbose = cli.Verbose
 
 	err = ctx.Run(&cli.Globals)
+	if err != nil {
+		// Commands that already reported the failure in their own output
+		// (e.g. the update summary table) exit non-zero silently.
+		var silent cmd.SilentExit
+		if errors.As(err, &silent) {
+			os.Exit(1)
+		}
+	}
 	ctx.FatalIfErrorf(err)
 }

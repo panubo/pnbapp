@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -57,6 +58,12 @@ type Config struct {
 	Extensions                  map[string]interface{}    `yaml:",inline"                               json:"-"`
 }
 
+// ErrDecode indicates that a config.yaml failed strict decoding (malformed
+// YAML, duplicate keys, unknown top-level fields, or fields without the
+// required "x-" extension prefix). Check the config with "pnbapp validate"
+// for details.
+var ErrDecode = errors.New("failed to decode config.yaml")
+
 // Read parses the YAML configuration from an io.Reader.
 func Read(r io.Reader) (*Config, error) {
 	dec := yaml.NewDecoder(r)
@@ -64,14 +71,15 @@ func Read(r io.Reader) (*Config, error) {
 
 	var cfg Config
 	if err := dec.Decode(&cfg); err != nil {
-		return nil, fmt.Errorf("failed to decode config.yaml: %w", err)
+		return nil, fmt.Errorf("%w: %v", ErrDecode, err)
 	}
 
 	// Validate extensions - only allow keys prefixed with "x-"
 	for k := range cfg.Extensions {
 		if !strings.HasPrefix(k, "x-") {
 			return nil, fmt.Errorf(
-				"failed to decode config.yaml: unknown field %q (top-level fields must be valid config keys or prefixed with 'x-')",
+				"%w: unknown field %q (top-level fields must be valid config keys or prefixed with 'x-')",
+				ErrDecode,
 				k,
 			)
 		}
