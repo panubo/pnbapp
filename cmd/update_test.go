@@ -74,6 +74,8 @@ func TestUpdateCmdHelp(t *testing.T) {
 		"Examples:",
 		"x-pnb-ref",
 		"--ref",
+		"-r",
+		"Recursively",
 		"values-base.yaml",
 		"pnbapp update",
 	} {
@@ -87,7 +89,7 @@ func TestUpdateCmdRun_Success(t *testing.T) {
 	appDir, refRoot, originalConfig := newUpdateEnv(t)
 
 	var stdout strings.Builder
-	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+	err := (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
 		&Globals{Stdout: &stdout, Stderr: io.Discard})
 	if err != nil {
 		t.Fatalf("Run() failed: %v", err)
@@ -138,7 +140,7 @@ func TestUpdateCmdRun_DryRun(t *testing.T) {
 	appDir, refRoot, originalConfig := newUpdateEnv(t)
 
 	var stderr strings.Builder
-	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+	err := (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
 		&Globals{DryRun: true, Stdout: io.Discard, Stderr: &stderr})
 	if err != nil {
 		t.Fatalf("Run() failed: %v", err)
@@ -170,7 +172,7 @@ func TestUpdateCmdRun_PathIsConfigFile(t *testing.T) {
 	appDir, refRoot, _ := newUpdateEnv(t)
 
 	var stdout strings.Builder
-	err := (&UpdateCmd{Path: filepath.Join(appDir, "config.yaml"), Ref: refRoot}).Run(
+	err := (&UpdateCmd{Paths: []string{filepath.Join(appDir, "config.yaml")}, Ref: refRoot}).Run(
 		&Globals{Stdout: &stdout, Stderr: io.Discard})
 	if err != nil {
 		t.Fatalf("Run() with config.yaml path failed: %v", err)
@@ -195,7 +197,7 @@ func TestUpdateCmdRun_MissingPnbRef(t *testing.T) {
 		t.Fatalf("failed to write config: %v", err)
 	}
 
-	err := (&UpdateCmd{Path: appDir, Ref: root}).Run(
+	err := (&UpdateCmd{Paths: []string{appDir}, Ref: root}).Run(
 		&Globals{Stdout: io.Discard, Stderr: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "x-pnb-ref") {
 		t.Errorf("expected x-pnb-ref error, got: %v", err)
@@ -225,7 +227,7 @@ func TestUpdateCmdRun_ReferenceAppNotFound(t *testing.T) {
 		_ = os.WriteFile(appCfg, original, 0o600)
 	})
 
-	err = (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+	err = (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
 		&Globals{Stdout: io.Discard, Stderr: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "reference app") {
 		t.Errorf("expected reference app error, got: %v", err)
@@ -238,7 +240,7 @@ func TestUpdateCmdRun_NoChanges(t *testing.T) {
 	appDir, refRoot := newIdenticalUpdateApp(t)
 
 	var stdout strings.Builder
-	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+	err := (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
 		&Globals{Stdout: &stdout, Stderr: io.Discard})
 	if err != nil {
 		t.Fatalf("Run() failed: %v", err)
@@ -257,7 +259,7 @@ func TestUpdateCmdRun_DryRunNoChanges(t *testing.T) {
 	appDir, refRoot := newIdenticalUpdateApp(t)
 
 	var stderr strings.Builder
-	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+	err := (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
 		&Globals{DryRun: true, Stdout: io.Discard, Stderr: &stderr})
 	if err != nil {
 		t.Fatalf("Run() failed: %v", err)
@@ -296,7 +298,7 @@ func newIdenticalUpdateApp(t *testing.T) (string, string) {
 func TestUpdateCmdRun_MissingAppPath(t *testing.T) {
 	_, refRoot, _ := newUpdateEnv(t)
 
-	err := (&UpdateCmd{Path: "/nonexistent/path", Ref: refRoot}).Run(
+	err := (&UpdateCmd{Paths: []string{"/nonexistent/path"}, Ref: refRoot}).Run(
 		&Globals{Stdout: io.Discard, Stderr: io.Discard})
 	if err == nil {
 		t.Error("expected error for missing path")
@@ -324,7 +326,7 @@ func TestUpdateCmdRun_MergedConfigInvalidUnknownField(t *testing.T) {
 		t.Fatalf("failed to write reference config: %v", err)
 	}
 
-	err = (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+	err = (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
 		&Globals{Stdout: io.Discard, Stderr: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "failed validation") {
 		t.Errorf("expected merged config validation error, got: %v", err)
@@ -355,7 +357,7 @@ func TestUpdateCmdRun_MergedConfigMissingChart(t *testing.T) {
 		t.Fatalf("failed to write reference config: %v", err)
 	}
 
-	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+	err := (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
 		&Globals{Stdout: io.Discard, Stderr: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "failed validation") {
 		t.Errorf("expected merged config validation error, got: %v", err)
@@ -376,7 +378,7 @@ func TestUpdateCmdRun_NoValuesBaseInReference(t *testing.T) {
 	}
 
 	var stdout strings.Builder
-	err := (&UpdateCmd{Path: appDir, Ref: refRoot}).Run(
+	err := (&UpdateCmd{Paths: []string{appDir}, Ref: refRoot}).Run(
 		&Globals{Stdout: &stdout, Stderr: io.Discard})
 	if err != nil {
 		t.Fatalf("Run() failed: %v", err)
@@ -392,5 +394,176 @@ func TestUpdateCmdRun_NoValuesBaseInReference(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "unchanged") {
 		t.Errorf("stdout = %q, want unchanged notice", stdout.String())
+	}
+}
+
+func TestUpdateCmdRun_MultipleApps(t *testing.T) {
+	// Two independent app/reference environments, updated in one invocation.
+	appDir1, refRoot1, _ := newUpdateEnv(t)
+	appDir2, _, _ := newUpdateEnv(t)
+
+	var stdout strings.Builder
+	err := (&UpdateCmd{Paths: []string{appDir2, appDir1}, Ref: refRoot1}).Run(
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("Run() failed: %v", err)
+	}
+
+	// app1 uses its own reference (via --ref); app2's x-pnb-ref also resolves
+	// under refRoot1 (same layout), so both should be updated.
+	for name, appDir := range map[string]string{"app1": appDir1, "app2": appDir2} {
+		// #nosec G304 -- test fixture inside t.TempDir
+		cfg, err := os.ReadFile(filepath.Join(appDir, "config.yaml"))
+		if err != nil {
+			t.Fatalf("failed to read %s config: %v", name, err)
+		}
+		if !strings.Contains(string(cfg), "releaseName: ref-release") {
+			t.Errorf("%s config not updated:\n%s", name, cfg)
+		}
+	}
+
+	// Multiple targets get a per-app header.
+	if strings.Count(stdout.String(), "Working on") != 2 {
+		t.Errorf("stdout = %q, want two 'Working on' headers", stdout.String())
+	}
+}
+
+func TestUpdateCmdRun_RecursiveSearch(t *testing.T) {
+	root := t.TempDir()
+	cluster := filepath.Join(root, "apps", "cluster1")
+	refRoot := filepath.Join(root, "reference")
+
+	// myapp: a real pnbapp with an extras/ subdir that ALSO contains a
+	// config.yaml; the search must stop at myapp and never see the inner one.
+	myapp := filepath.Join(cluster, "myapp")
+	inner := filepath.Join(myapp, "extras", "inner")
+	other := filepath.Join(cluster, "other")
+	refMyapp := filepath.Join(refRoot, "apps", "myapp")
+	refOther := filepath.Join(refRoot, "apps", "other")
+
+	for _, dir := range []string{myapp, inner, other, refMyapp, refOther} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatalf("failed to create %s: %v", dir, err)
+		}
+	}
+
+	// #nosec G306 -- test fixture file inside t.TempDir
+	_ = os.WriteFile(filepath.Join(myapp, "config.yaml"),
+		[]byte("x-pnb-ref: apps/myapp\nchart: myapp\n"), 0o600)
+	// #nosec G306 -- test fixture file inside t.TempDir
+	_ = os.WriteFile(filepath.Join(inner, "config.yaml"),
+		[]byte("chart: inner-must-not-be-touched\n"), 0o600)
+	// #nosec G306 -- test fixture file inside t.TempDir
+	_ = os.WriteFile(filepath.Join(other, "config.yaml"),
+		[]byte("x-pnb-ref: apps/other\nchart: other\n"), 0o600)
+	// #nosec G306 -- test fixture file inside t.TempDir
+	_ = os.WriteFile(filepath.Join(refMyapp, "config.yaml"),
+		[]byte("chart: myapp\nreleaseName: ref-myapp\n"), 0o600)
+	// #nosec G306 -- test fixture file inside t.TempDir
+	_ = os.WriteFile(filepath.Join(refOther, "config.yaml"),
+		[]byte("chart: other\nreleaseName: ref-other\n"), 0o600)
+
+	var stdout strings.Builder
+	err := (&UpdateCmd{
+		Paths:     []string{cluster},
+		Ref:       refRoot,
+		Recursive: true,
+	}).Run(&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("Run() failed: %v", err)
+	}
+
+	// Both pnbapps updated.
+	for name, dir := range map[string]string{"myapp": myapp, "other": other} {
+		// #nosec G304 -- test fixture inside t.TempDir
+		cfg, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
+		if err != nil {
+			t.Fatalf("failed to read %s config: %v", name, err)
+		}
+		if !strings.Contains(string(cfg), "releaseName: ref-") {
+			t.Errorf("%s config not updated:\n%s", name, cfg)
+		}
+	}
+
+	// The config.yaml inside myapp/extras/inner was never discovered.
+	// #nosec G304 -- test fixture inside t.TempDir
+	innerCfg, err := os.ReadFile(filepath.Join(inner, "config.yaml"))
+	if err != nil {
+		t.Fatalf("failed to read inner config: %v", err)
+	}
+	if string(innerCfg) != "chart: inner-must-not-be-touched\n" {
+		t.Errorf("recursive search descended into a pnbapp directory:\n%s", innerCfg)
+	}
+
+	// Two targets: per-app headers expected.
+	if strings.Count(stdout.String(), "Working on") != 2 {
+		t.Errorf("stdout = %q, want two 'Working on' headers", stdout.String())
+	}
+}
+
+func TestUpdateCmdRun_MultipleAppsOneFails(t *testing.T) {
+	appDir1, refRoot1, _ := newUpdateEnv(t)
+
+	// A second app whose reference app does not exist -> fails.
+	root := t.TempDir()
+	badApp := filepath.Join(root, "badapp")
+	if err := os.MkdirAll(badApp, 0o700); err != nil {
+		t.Fatalf("failed to create badapp: %v", err)
+	}
+	// #nosec G306 -- test fixture file inside t.TempDir
+	_ = os.WriteFile(filepath.Join(badApp, "config.yaml"),
+		[]byte("x-pnb-ref: apps/missing\nchart: badapp\n"), 0o600)
+
+	var stdout, stderr strings.Builder
+	err := (&UpdateCmd{Paths: []string{appDir1, badApp}, Ref: refRoot1}).Run(
+		&Globals{Stdout: &stdout, Stderr: &stderr})
+
+	// The command must fail (non-zero exit) even though one app succeeded.
+	if err == nil {
+		t.Fatal("expected non-zero exit when one of the apps fails")
+	}
+	if !strings.Contains(err.Error(), "1 of 2 app(s) failed") {
+		t.Errorf("error = %q, want failure summary", err.Error())
+	}
+	if !strings.Contains(stderr.String(), "ERROR:") {
+		t.Errorf("stderr = %q, want per-app ERROR line", stderr.String())
+	}
+
+	// The healthy app must still have been updated.
+	// #nosec G304 -- test fixture inside t.TempDir
+	cfg, err := os.ReadFile(filepath.Join(appDir1, "config.yaml"))
+	if err != nil {
+		t.Fatalf("failed to read app1 config: %v", err)
+	}
+	if !strings.Contains(string(cfg), "releaseName: ref-release") {
+		t.Errorf("healthy app not updated despite sibling failure:\n%s", cfg)
+	}
+}
+
+func TestUpdateCmdRun_RecursiveNoPnbappsFound(t *testing.T) {
+	root := t.TempDir()
+	empty := filepath.Join(root, "apps")
+	if err := os.MkdirAll(filepath.Join(empty, "notapnbapp"), 0o700); err != nil {
+		t.Fatalf("failed to create dir: %v", err)
+	}
+
+	err := (&UpdateCmd{
+		Paths:     []string{empty},
+		Ref:       t.TempDir(),
+		Recursive: true,
+	}).Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "no pnbapps found") {
+		t.Errorf("expected no-pnbapps error, got: %v", err)
+	}
+}
+
+func TestUpdateCmdRun_RecursiveNonexistentPath(t *testing.T) {
+	err := (&UpdateCmd{
+		Paths:     []string{"/nonexistent/cluster"},
+		Ref:       t.TempDir(),
+		Recursive: true,
+	}).Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "failed to access path") {
+		t.Errorf("expected path access error, got: %v", err)
 	}
 }

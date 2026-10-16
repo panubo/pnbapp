@@ -275,7 +275,10 @@ must be a directory containing the upstream copy of the app.
 
 #### Command Flags:
 - **`--ref`**: **Required**. Path to the reference source (e.g. a checked-out `reference-kubernetes` repository).
-- **`<path>`** (positional): Path to the pnbapp directory to update, or its `config.yaml` file.
+- **`<path>`** (positional): Path to a pnbapp directory to update, or its `config.yaml` file. Multiple paths may be given.
+- **`-r`** / **`--recursive`**: Treat each `<path>` as a search root and update every pnbapp found beneath it. The search stops descending once a directory containing a `config.yaml` is found, so pnbapp-internal subdirectories (e.g. `extras/`) are never scanned.
+
+Multiple pnbapps are processed independently: an error in one (e.g. an invalid merged `config.yaml`) is reported and the remaining pnbapps are still processed, but the command exits non-zero if any pnbapp fails. Single-pnbapp invocations fail immediately with the detailed error.
 
 Two files are updated:
 - **`config.yaml`** — deep-merged with `<ref>/<x-pnb-ref>/config.yaml`; on any conflict the reference value takes priority. The merged result is validated (the same checks as `pnbapp validate`) before it is written; if it fails validation nothing is written.
@@ -287,13 +290,16 @@ Only files that actually differ are written; each file is reported individually 
 
 ```bash
 # Update the pnbapp in the current directory
-pnbapp update --ref ~/panubo/reference-kubernetes
+pnbapp update . --ref ~/panubo/reference-kubernetes
 
-# Update a specific app directory
-pnbapp update apps/argocd --ref ~/panubo/reference-kubernetes
+# Update multiple pnbapps
+pnbapp update apps/cert-manager apps/prometheus --ref ~/panubo/reference-kubernetes
+
+# Recursively find and update all pnbapps under cluster directories
+pnbapp update -r apps/cluster1 apps/cluster2 --ref ~/panubo/reference-kubernetes
 
 # Preview the merged config.yaml without writing anything
-pnbapp update --dryrun --ref ~/panubo/reference-kubernetes
+pnbapp update . --dryrun --ref ~/panubo/reference-kubernetes
 ```
 
 ### `pnbapp config` (NOT YET IMPLEMENTED)
