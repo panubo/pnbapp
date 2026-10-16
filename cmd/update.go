@@ -42,6 +42,8 @@ func (c *UpdateCmd) Help() string {
   invalid merged config.yaml) is reported, the remaining pnbapps are still
   processed, and the command exits non-zero if any pnbapp fails.
   Single-pnbapp invocations fail immediately with the detailed error.
+  Pnbapps without an x-pnb-ref extension are skipped (status "skipped");
+  they are not counted as failures.
 
   With -r, each path is treated as a search root instead of a pnbapp itself:
   every directory containing a config.yaml is updated, and the search stops
@@ -53,11 +55,12 @@ func (c *UpdateCmd) Help() string {
 
     apps/cluster1/argocd      ok      up to date
     apps/cluster1/prometheus  ok      config.yaml updated, values-base.yaml replaced
-    apps/cluster1/legacy      FAILED  no x-pnb-ref found in config.yaml
+    apps/cluster1/local-only  skipped no x-pnb-ref found in config.yaml
+    apps/cluster1/legacy      FAILED  reference app "apps/legacy" not found in reference
 
-  A summary line is appended for multiple pnbapps when all succeed:
+  A summary line is appended for multiple pnbapps when none fail:
 
-    Summary: 3 app(s) — 1 updated, 2 up to date, 0 failed
+    Summary: 4 app(s) — 1 updated, 1 up to date, 1 skipped, 1 failed
 
   When any pnbapp fails, no summary line is printed; the command exits
   non-zero with "N of M app(s) failed to update".
@@ -102,6 +105,7 @@ func (c *UpdateCmd) Run(g *Globals) error {
 	rel := newRelPath()
 
 	type appResult struct {
+		status  string // "ok" or "skipped" (empty when err != nil)
 		dir     string
 		changed bool
 		details string
@@ -111,8 +115,9 @@ func (c *UpdateCmd) Run(g *Globals) error {
 
 	for _, configPath := range targets {
 		dir := rel(filepath.Dir(configPath))
-		updated, details, err := c.updateApp(g, stdout, stderr, rel, configPath)
+		status, updated, details, err := c.updateApp(g, stdout, stderr, rel, configPath)
 		results = append(results, appResult{
+			status:  status,
 			dir:     dir,
 			changed: updated,
 			details: details,
@@ -133,20 +138,25 @@ func (c *UpdateCmd) Run(g *Globals) error {
 			width = len(r.dir)
 		}
 	}
-	var updated, unchanged, failed int
+	var updated, unchanged, skipped, failed int
 	for _, r := range results {
 		if r.err != nil {
 			failed++
 			_, _ = fmt.Fprintf(stdout, "%-*s  %-6s  %v\n", width+2, r.dir, "FAILED", r.err)
 			continue
 		}
-		status := "ok"
+		status := r.status
 		details := r.details
-		if r.changed {
-			updated++
-		} else {
-			unchanged++
-			details = "up to date"
+		switch status {
+		case "skipped":
+			skipped++
+		default:
+			if r.changed {
+				updated++
+			} else {
+				unchanged++
+				details = "up to date"
+			}
 		}
 		_, _ = fmt.Fprintf(stdout, "%-*s  %-6s  %s\n", width+2, r.dir, status, details)
 	}
@@ -164,8 +174,8 @@ func (c *UpdateCmd) Run(g *Globals) error {
 		}
 		_, _ = fmt.Fprintf(
 			stdout,
-			"\nSummary: %d app(s) — %d %s, %d up to date, %d failed\n",
-			len(results), updated, changedLabel, unchanged, failed,
+			"\nSummary: %d app(s) — %d %s, %d up to date, %d skipped, %d failed\n",
+			len(results), updated, changedLabel, unchanged, skipped, failed,
 		)
 	}
 	return nil
@@ -282,7 +292,7 @@ func (c *UpdateCmd) updateApp(
 	stdout, stderr io.Writer,
 	rel func(string) string,
 	configPath string,
-) (bool, string, error) {
+) (string, bool, string, error) {
 	appDir := filepath.Dir(configPath)
 	relConfig := rel(configPath)
 
@@ -292,18 +302,17 @@ func (c *UpdateCmd) updateApp(
 		if errors.Is(err, app.ErrDecode) {
 			// Summarise detailed YAML decode errors (duplicate keys, unknown
 			// fields, ...) into a short pointer to the validate subcommand.
-			return false, "", errors.New(
+			return "", false, "", errors.New(
 				"failed validation (check config.yaml with pnbapp validate)",
 			)
 		}
-		return false, "", fmt.Errorf("failed to read %s: %w", relConfig, err)
+		return "", false, "", fmt.Errorf("failed to read %s: %w", relConfig, err)
 	}
 	pnbRef, ok := app.PnbRef(cfg)
 	if !ok {
-		return false, "", fmt.Errorf(
-			"no x-pnb-ref found in %s; cannot resolve a reference app",
-			relConfig,
-		)
+		// No x-pnb-ref: this pnbapp is not tracked by the reference source.
+		// Skip it rather than failing the run.
+		return "skipped", false, "no x-pnb-ref found in config.yaml", nil
 	}
 
 	// The reference app is valid only when the directory exists AND contains
@@ -313,22 +322,26 @@ func (c *UpdateCmd) updateApp(
 	refInfo, refErr := os.Stat(refDir)
 	_, refCfgErr := os.Stat(refConfigPath)
 	if refErr != nil || !refInfo.IsDir() || refCfgErr != nil {
-		return false, "", fmt.Errorf("reference app %q not found in reference", pnbRef)
+		return "", false, "", fmt.Errorf("reference app %q not found in reference", pnbRef)
 	}
 
 	refConfigBytes, err := os.ReadFile(filepath.Clean(refConfigPath))
 	if err != nil {
-		return false, "", fmt.Errorf("failed to read reference config %s: %w", refConfigPath, err)
+		return "", false, "", fmt.Errorf(
+			"failed to read reference config %s: %w",
+			refConfigPath,
+			err,
+		)
 	}
 
 	localBytes, err := os.ReadFile(filepath.Clean(configPath))
 	if err != nil {
-		return false, "", fmt.Errorf("failed to read %s: %w", relConfig, err)
+		return "", false, "", fmt.Errorf("failed to read %s: %w", relConfig, err)
 	}
 
 	merged, err := app.Merge(localBytes, refConfigBytes)
 	if err != nil {
-		return false, "", fmt.Errorf("failed to merge config.yaml: %w", err)
+		return "", false, "", fmt.Errorf("failed to merge config.yaml: %w", err)
 	}
 
 	// Validate the merged result before writing it, mirroring "pnbapp validate":
@@ -337,10 +350,10 @@ func (c *UpdateCmd) updateApp(
 	// strictly decoded by app.ReadFile above.)
 	mergedCfg, err := app.Read(bytes.NewReader(merged))
 	if err != nil {
-		return false, "", fmt.Errorf("merged config.yaml failed validation: %w", err)
+		return "", false, "", fmt.Errorf("merged config.yaml failed validation: %w", err)
 	}
 	if err := mergedCfg.Validate(); err != nil {
-		return false, "", fmt.Errorf("merged config.yaml failed validation: %w", err)
+		return "", false, "", fmt.Errorf("merged config.yaml failed validation: %w", err)
 	}
 
 	configChanged := !app.YAMLEqual(localBytes, merged)
@@ -350,7 +363,7 @@ func (c *UpdateCmd) updateApp(
 	refBasePath := filepath.Join(refDir, "values-base.yaml")
 	refBase, refBaseErr := os.ReadFile(filepath.Clean(refBasePath))
 	if refBaseErr != nil && !os.IsNotExist(refBaseErr) {
-		return false, "", fmt.Errorf("failed to read %s: %w", refBasePath, refBaseErr)
+		return "", false, "", fmt.Errorf("failed to read %s: %w", refBasePath, refBaseErr)
 	}
 	localBasePath := filepath.Join(appDir, "values-base.yaml")
 	var localBase []byte
@@ -383,7 +396,7 @@ func (c *UpdateCmd) updateApp(
 	if g.DryRun {
 		if !configChanged && !baseChanged {
 			_, _ = fmt.Fprintf(stderr, "+ [Dryrun] %s: no changes required\n", rel(appDir))
-			return false, details, nil
+			return "ok", false, details, nil
 		}
 		if configChanged {
 			_, _ = fmt.Fprintf(
@@ -401,21 +414,21 @@ func (c *UpdateCmd) updateApp(
 			_, _ = fmt.Fprintln(stderr, "---")
 			_, _ = stderr.Write(refBase)
 		}
-		return configChanged || baseChanged, details, nil
+		return "ok", configChanged || baseChanged, details, nil
 	}
 
 	if configChanged {
 		if err := writePreserveMode(configPath, merged); err != nil {
-			return false, "", fmt.Errorf("failed to write %s: %w", relConfig, err)
+			return "", false, "", fmt.Errorf("failed to write %s: %w", relConfig, err)
 		}
 	}
 	if refBaseErr == nil && baseChanged {
 		if err := writePreserveMode(localBasePath, refBase); err != nil {
-			return false, "", fmt.Errorf("failed to write %s: %w", rel(localBasePath), err)
+			return "", false, "", fmt.Errorf("failed to write %s: %w", rel(localBasePath), err)
 		}
 	}
 
-	return configChanged || baseChanged, details, nil
+	return "ok", configChanged || baseChanged, details, nil
 }
 
 // writePreserveMode writes data to path, preserving the file mode of an

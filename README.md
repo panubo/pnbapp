@@ -285,10 +285,11 @@ Output is one aligned line per pnbapp, with paths relative to the enclosing git 
 ```text
 apps/cluster1/argocd      ok      up to date
 apps/cluster1/prometheus  ok      config.yaml updated, values-base.yaml replaced
-apps/cluster1/legacy      FAILED  no x-pnb-ref found in config.yaml
+apps/cluster1/local-only  skipped no x-pnb-ref found in config.yaml
+apps/cluster1/legacy      FAILED  reference app "apps/legacy" not found in reference
 ```
 
-A summary line is appended when more than one pnbapp is processed and all succeed (`Summary: 3 app(s) — 1 updated, 2 up to date, 0 failed`). When any pnbapp fails, no summary line is printed — the command exits non-zero with `N of M app(s) failed to update`.
+Pnbapps without an `x-pnb-ref` extension are `skipped` — they are not counted as failures. A summary line is appended when more than one pnbapp is processed and none fail (`Summary: 4 app(s) — 1 updated, 1 up to date, 1 skipped, 1 failed`). When any pnbapp fails, no summary line is printed — the command exits non-zero with `N of M app(s) failed to update`.
 
 Two files are updated:
 - **`config.yaml`** — deep-merged with `<ref>/<x-pnb-ref>/config.yaml`; on any conflict the reference value takes priority. The merged result is validated (the same checks as `pnbapp validate`) before it is written; if it fails validation nothing is written.

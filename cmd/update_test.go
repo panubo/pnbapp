@@ -198,10 +198,39 @@ func TestUpdateCmdRun_MissingPnbRef(t *testing.T) {
 		t.Fatalf("failed to write config: %v", err)
 	}
 
+	var stdout strings.Builder
 	err := (&UpdateCmd{Paths: []string{appDir}, Ref: root}).Run(
-		&Globals{Stdout: io.Discard, Stderr: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "x-pnb-ref") {
-		t.Errorf("expected x-pnb-ref error, got: %v", err)
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("missing x-pnb-ref must be skipped, not failed: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "skipped") ||
+		!strings.Contains(stdout.String(), "no x-pnb-ref found in config.yaml") {
+		t.Errorf("stdout = %q, want skipped status with x-pnb-ref detail", stdout.String())
+	}
+}
+
+func TestUpdateCmdRun_MultipleAppsWithSkipped(t *testing.T) {
+	appDir, refRoot, _ := newUpdateEnv(t)
+
+	// A second app without x-pnb-ref is skipped, not failed.
+	root := t.TempDir()
+	skipApp := filepath.Join(root, "skipapp")
+	if err := os.MkdirAll(skipApp, 0o700); err != nil {
+		t.Fatalf("failed to create skipapp: %v", err)
+	}
+	// #nosec G306 -- test fixture file inside t.TempDir
+	_ = os.WriteFile(filepath.Join(skipApp, "config.yaml"),
+		[]byte("chart: skipapp\n"), 0o600)
+
+	var stdout strings.Builder
+	err := (&UpdateCmd{Paths: []string{appDir, skipApp}, Ref: refRoot}).Run(
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("skipped apps must not fail the run: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "1 skipped, 0 failed") {
+		t.Errorf("stdout = %q, want summary counting the skipped app", stdout.String())
 	}
 }
 
