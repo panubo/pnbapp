@@ -131,34 +131,47 @@ func (c *UpdateCmd) Run(g *Globals) error {
 		return results[0].err
 	}
 
-	// Print one aligned line per pnbapp.
-	width := 0
-	for _, r := range results {
-		if len(r.dir) > width {
-			width = len(r.dir)
-		}
+	// Print one aligned line per pnbapp. Column widths are derived from the
+	// data so dir, status and detail always line up.
+	type line struct {
+		dir, status, detail string
 	}
+	lines := make([]line, 0, len(results))
 	var updated, unchanged, skipped, failed int
 	for _, r := range results {
-		if r.err != nil {
+		l := line{dir: r.dir}
+		switch {
+		case r.err != nil:
 			failed++
-			_, _ = fmt.Fprintf(stdout, "%-*s  %-6s  %v\n", width+2, r.dir, "FAILED", r.err)
-			continue
-		}
-		status := r.status
-		details := r.details
-		switch status {
-		case "skipped":
+			l.status, l.detail = "FAILED", r.err.Error()
+		case r.status == "skipped":
 			skipped++
+			l.status, l.detail = r.status, r.details
 		default:
 			if r.changed {
 				updated++
 			} else {
 				unchanged++
-				details = "up to date"
+			}
+			l.status = r.status
+			l.detail = r.details
+			if !r.changed {
+				l.detail = "up to date"
 			}
 		}
-		_, _ = fmt.Fprintf(stdout, "%-*s  %-6s  %s\n", width+2, r.dir, status, details)
+		lines = append(lines, l)
+	}
+	var dirW, statusW int
+	for _, l := range lines {
+		if len(l.dir) > dirW {
+			dirW = len(l.dir)
+		}
+		if len(l.status) > statusW {
+			statusW = len(l.status)
+		}
+	}
+	for _, l := range lines {
+		_, _ = fmt.Fprintf(stdout, "%-*s  %-*s  %s\n", dirW+2, l.dir, statusW+2, l.status, l.detail)
 	}
 
 	if failed > 0 {

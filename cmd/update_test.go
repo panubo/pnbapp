@@ -508,6 +508,46 @@ func TestUpdateCmdRun_MultipleApps(t *testing.T) {
 	}
 }
 
+func TestUpdateCmdRun_AlignedColumns(t *testing.T) {
+	// An 'ok' app and a 'skipped' app: the detail column must start at the
+	// same offset on every line (status column width is data-derived).
+	appDir, refRoot := newIdenticalUpdateApp(t)
+
+	root := t.TempDir()
+	skipApp := filepath.Join(root, "skipapp")
+	if err := os.MkdirAll(skipApp, 0o700); err != nil {
+		t.Fatalf("failed to create skipapp: %v", err)
+	}
+	// #nosec G306 -- test fixture file inside t.TempDir
+	_ = os.WriteFile(filepath.Join(skipApp, "config.yaml"),
+		[]byte("chart: skipapp\n"), 0o600)
+
+	var stdout strings.Builder
+	err := (&UpdateCmd{Paths: []string{appDir, skipApp}, Ref: refRoot}).Run(
+		&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("Run() failed: %v", err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("stdout = %q, want at least two status lines", stdout.String())
+	}
+	// The Summary line starts with 'Summary:'; use the first two lines.
+	detailIdx := make([]int, 2)
+	for i, marker := range []string{"up to date", "no x-pnb-ref found in config.yaml"} {
+		idx := strings.Index(lines[i], marker)
+		if idx < 0 {
+			t.Fatalf("line %d = %q, missing %q", i+1, lines[i], marker)
+		}
+		detailIdx[i] = idx
+	}
+	if detailIdx[0] != detailIdx[1] {
+		t.Errorf("detail column misaligned: %q at %d, %q at %d",
+			lines[0], detailIdx[0], lines[1], detailIdx[1])
+	}
+}
+
 func TestUpdateCmdRun_RecursiveSearch(t *testing.T) {
 	root := t.TempDir()
 	cluster := filepath.Join(root, "apps", "cluster1")
