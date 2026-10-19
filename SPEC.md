@@ -210,3 +210,34 @@ against; that reference source will live in this local config and be configured 
 NOTE: the initial `pnbapp update` implementation takes the reference source as an explicit
 `--ref` flag instead. Moving that setting into the local config (so users can stop passing
 `--ref` every time) is the outstanding motivation for this subcommand.
+
+### 5. `pnbapp update` git reference source — future improvements (NOT IMPLEMENTED)
+
+Current state (feature branch `feat/update-git-ref`): `--ref` accepts a local path or a git
+URL. Git URLs are cloned (or refreshed: `git fetch --prune` + `git pull --ff-only`) into a
+cached checkout at `<user cache dir>/pnbapp/<repo>` (override: `--ref-cache` /
+`PNBAPP_REF_CACHE`) and the cached working tree is read directly as the reference source.
+Git authentication uses the host's credentials. See `pkg/gitref/` and `cmd/update.go`.
+
+Planned improvements, in rough order of interest:
+
+1. **Process-independent working tree.** Read the reference source from a checkout that is
+   independent of the cached clone's HEAD/working tree, e.g. use the cached clone as a bare
+   (or shared) source and materialise the reference via `git worktree add`
+   (`--detach <resolved ref>`). This decouples `update` runs from the state of the cached
+   clone (dirty tree, checked-out branch, concurrent use) and is the natural building block
+   for the git-ref selection below.
+2. **Git ref selection.** Support updating against a specific ref instead of always the
+   default branch: an explicit branch/tag/SHA, and pattern-based resolution such as "the
+   latest tag or branch matching a pattern" (e.g. update to the latest `release-*` tag).
+   Likely a `--git-ref`-style flag on `pnbapp update` (naming TBD) plus config in step 3.
+3. **Host-local config file.** Persist `ref`, the cache directory, and the git branch/ref
+   selection in a per-user config file (`~/.config/pnbapp/config.yaml`, or the OS-dependent
+   app config location), settable via `pnbapp config` (see section 4). CLI flags must keep
+   overriding config values.
+4. **Rename the `x-pnb-ref` marker.** Allow migrating the extension to a shorter or
+   namespaced name, e.g. `x-ref` or `x-beta-ref` — including reading legacy `x-pnb-ref`
+   (backward compatibility) and a migration path for existing configs.
+5. **Multiple update sources / update channels (TBD).** Consider supporting several named
+   reference sources per host ("update channels") that a pnbapp can be pinned to. This may
+   not be needed — revisit only if a real use case appears.
