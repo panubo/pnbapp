@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,13 +13,15 @@ import (
 	"strings"
 
 	"github.com/panubo/pnbapp/pkg/app"
+	"github.com/panubo/pnbapp/pkg/gitref"
 )
 
 // UpdateCmd implements the "update" subcommand.
 type UpdateCmd struct {
 	Paths     []string `arg:"" name:"path"      required:"" help:"Path to a pnbapp directory (or its config.yaml file) to update. Multiple paths may be given."`
-	Ref       string   `       name:"ref"       required:"" help:"Path to the reference source (e.g. a checked-out reference-kubernetes repository)."`
-	Recursive bool     `       name:"recursive"             help:"Recursively search each path for pnbapp directories; the search stops descending into any directory that contains a config.yaml." short:"r"`
+	Ref       string   `       name:"ref"       required:"" help:"Reference source: a local path to a checked-out reference repository, or a git URL (git@, git://, ssh://, http://, https://) which is cloned into (or refreshed from) the reference cache."`
+	RefCache  string   `       name:"ref-cache"             help:"Cache directory for git reference sources (default: the OS user cache dir + pnbapp, e.g. ~/.cache/pnbapp)."                                                                                 env:"PNBAPP_REF_CACHE"`
+	Recursive bool     `       name:"recursive"             help:"Recursively search each path for pnbapp directories; the search stops descending into any directory that contains a config.yaml."                                                                                  short:"r"`
 }
 
 // Help provides the long-form manual displayed on "pnbapp update --help".
@@ -37,6 +40,19 @@ func (c *UpdateCmd) Help() string {
     2. values-base.yaml — replaced with the reference copy when the reference
        app has one; if the reference app does not have a values-base.yaml the
        local copy is left untouched.
+
+  The --ref argument is normally a local path to a checked-out reference
+  repository. It may also be a git repository URL (git@, git://, ssh://,
+  http://, https://): the repository is then cloned into the reference cache
+  (by default <user cache dir>/pnbapp/<repo>; override the location with
+  --ref-cache) and that cached checkout is used as the reference source. The
+  user cache dir is OS dependent:
+    - Unix:    $XDG_CACHE_HOME if non-empty, else $HOME/.cache  (~/.cache/pnbapp)
+    - macOS:   $HOME/Library/Caches                            (~/Library/Caches/pnbapp)
+    - Windows: %LocalAppData%                                  (%LocalAppData%/pnbapp)
+  An existing cached clone is reused and refreshed (git fetch + pull
+  --ff-only) instead of re-cloned. Git authentication uses the host's
+  credentials (SSH keys, credential helpers, ...).
 
   Each pnbapp is processed independently. An error in one pnbapp (e.g. an
   invalid merged config.yaml) is reported, the remaining pnbapps are still
@@ -66,7 +82,8 @@ func (c *UpdateCmd) Help() string {
   A failed run exits non-zero.
 
 Prerequisites:
-  - none; this command only reads and writes local files.
+  - none for a local --ref path (the command only reads and writes local
+    files); the "git" binary when --ref is a git URL.
 
 Examples:
   # Update the pnbapp in the current directory
@@ -79,7 +96,12 @@ Examples:
   pnbapp update -r apps/cluster1 apps/cluster2 --ref ~/panubo/reference-kubernetes
 
   # Preview the merged config.yaml without writing anything
-  pnbapp update . --dryrun --ref ~/panubo/reference-kubernetes`
+  pnbapp update . --dryrun --ref ~/panubo/reference-kubernetes
+
+  # Use a git repository as the reference source; it is cloned into the
+  # reference cache (e.g. ~/.cache/pnbapp/reference-kubernetes on Linux, or
+  # --ref-cache) and refreshed on subsequent runs
+  pnbapp update -r apps --ref git@github.com:panubo/reference-kubernetes.git`
 }
 
 // Run executes the update subcommand.
@@ -92,6 +114,13 @@ func (c *UpdateCmd) Run(g *Globals) error {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
+
+	// A --ref that is a git URL is resolved to a cached local checkout.
+	refRoot, err := c.resolveRef()
+	if err != nil {
+		return err
+	}
+	c.Ref = refRoot
 
 	targets, err := c.collectTargets()
 	if err != nil {
@@ -235,6 +264,25 @@ func findRepoRoot(dir string) string {
 		}
 		d = parent
 	}
+}
+
+// resolveRef returns the local directory to use as the reference source:
+// plain paths are returned unchanged, git URLs are cloned (or refreshed,
+// when already cached) under the reference cache directory using the host's
+// git credentials.
+func (c *UpdateCmd) resolveRef() (string, error) {
+	if !gitref.IsURL(c.Ref) {
+		return c.Ref, nil
+	}
+	cacheDir := c.RefCache
+	if cacheDir == "" {
+		d, err := os.UserCacheDir()
+		if err != nil {
+			return "", fmt.Errorf("failed to determine cache directory: %w", err)
+		}
+		cacheDir = filepath.Join(d, "pnbapp")
+	}
+	return gitref.Resolve(context.Background(), c.Ref, cacheDir)
 }
 
 // collectTargets resolves each positional path into the config.yaml file(s)

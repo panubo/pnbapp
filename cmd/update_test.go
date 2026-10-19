@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/panubo/pnbapp/internal/testutil"
 )
 
 // newUpdateEnv creates a reference source and a local pnbapp in a temp dir.
@@ -75,6 +77,8 @@ func TestUpdateCmdHelp(t *testing.T) {
 		"Examples:",
 		"x-pnb-ref",
 		"--ref",
+		"--ref-cache",
+		"git",
 		"-r",
 		"Recursively",
 		"values-base.yaml",
@@ -718,5 +722,137 @@ func TestUpdateCmdRun_RecursiveNonexistentPath(t *testing.T) {
 	}).Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "failed to access path") {
 		t.Errorf("expected path access error, got: %v", err)
+	}
+}
+
+// copyTree recursively copies src into dst (overwriting existing files).
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o700) // #nosec G301 -- test fixture via t.TempDir
+		}
+		data, err := os.ReadFile(p) // #nosec G304,G122 -- test fixture inside t.TempDir
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o600) // #nosec G306,G703 -- test fixture file
+	})
+	if err != nil {
+		t.Fatalf("failed to copy %s: %v", src, err)
+	}
+}
+
+func TestUpdateCmdRun_GitURLRefClones(t *testing.T) {
+	appDir, refRoot, _ := newUpdateEnv(t)
+	cacheDir := t.TempDir()
+	refURL := "git@github.com:panubo/reference-kubernetes.git"
+	wantCloneDir := filepath.Join(cacheDir, "reference-kubernetes")
+
+	r := testutil.NewStubRunner(t)
+	r.On("git", func(...string) ([]byte, error) {
+		// Simulate a successful clone by copying the reference source in.
+		if err := os.MkdirAll(wantCloneDir, 0o700); err != nil {
+			t.Errorf("failed to create fixture: %v", err)
+		}
+		copyTree(t, refRoot, wantCloneDir)
+		return nil, nil
+	}, "clone")
+
+	var stdout strings.Builder
+	err := (&UpdateCmd{
+		Paths:    []string{appDir},
+		Ref:      refURL,
+		RefCache: cacheDir,
+	}).Run(&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("Run() with git URL ref failed: %v", err)
+	}
+
+	if call, ok := r.CallMatching("git", "clone", "--", refURL); !ok ||
+		len(call.Args) < 2 || call.Args[len(call.Args)-1] != wantCloneDir {
+		t.Errorf("expected 'git clone -- %s %s', got calls: %v", refURL, wantCloneDir, r.Calls)
+	}
+	if _, ok := r.CallMatching("git", "fetch"); ok {
+		t.Error("a fresh clone must not be followed by fetch/pull")
+	}
+
+	// The update was applied from the cached checkout.
+	// #nosec G304 -- test fixture inside t.TempDir
+	cfg, err := os.ReadFile(filepath.Join(appDir, "config.yaml"))
+	if err != nil {
+		t.Fatalf("failed to read updated config: %v", err)
+	}
+	if !strings.Contains(string(cfg), "releaseName: ref-release") {
+		t.Errorf("config not updated from cached clone:\n%s", cfg)
+	}
+	if !strings.Contains(stdout.String(), "config.yaml updated") {
+		t.Errorf("stdout = %q, want config update detail", stdout.String())
+	}
+}
+
+func TestUpdateCmdRun_GitURLRefRefreshesExistingClone(t *testing.T) {
+	appDir, refRoot, _ := newUpdateEnv(t)
+	cacheDir := t.TempDir()
+	refURL := "https://github.com/panubo/reference-kubernetes.git"
+	cloneDir := filepath.Join(cacheDir, "reference-kubernetes")
+
+	// Pre-populate the cache with an existing clone.
+	if err := os.MkdirAll(filepath.Join(cloneDir, ".git"), 0o700); err != nil {
+		t.Fatalf("failed to create fixture: %v", err)
+	}
+	copyTree(t, refRoot, cloneDir)
+
+	r := testutil.NewStubRunner(t)
+	r.On("git", func(...string) ([]byte, error) { return nil, nil }, "fetch")
+	r.On("git", func(...string) ([]byte, error) { return nil, nil }, "pull")
+
+	var stdout strings.Builder
+	err := (&UpdateCmd{
+		Paths:    []string{appDir},
+		Ref:      refURL,
+		RefCache: cacheDir,
+	}).Run(&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("Run() with cached git ref failed: %v", err)
+	}
+	if _, ok := r.CallMatching("git", "clone"); ok {
+		t.Error("an existing cached clone must be reused, not re-cloned")
+	}
+	if _, ok := r.CallMatching("git", "-C", cloneDir, "fetch", "--prune"); !ok {
+		t.Errorf("expected 'git -C %s fetch --prune', got calls: %v", cloneDir, r.Calls)
+	}
+	if _, ok := r.CallMatching("git", "-C", cloneDir, "pull", "--ff-only"); !ok {
+		t.Errorf("expected 'git -C %s pull --ff-only', got calls: %v", cloneDir, r.Calls)
+	}
+}
+
+func TestUpdateCmdRun_GitURLRefCloneFailure(t *testing.T) {
+	appDir, _, _ := newUpdateEnv(t)
+	cacheDir := t.TempDir()
+
+	r := testutil.NewStubRunner(t)
+	r.On("git", func(...string) ([]byte, error) {
+		return nil, errors.New("auth failed")
+	}, "clone")
+
+	err := (&UpdateCmd{
+		Paths:    []string{appDir},
+		Ref:      "git@github.com:panubo/secret.git",
+		RefCache: cacheDir,
+	}).Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil {
+		t.Fatal("expected error when the clone fails")
+	}
+	if !strings.Contains(err.Error(), "failed to clone") {
+		t.Errorf("error = %q, want clone failure detail", err)
 	}
 }
