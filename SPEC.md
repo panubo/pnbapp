@@ -235,9 +235,12 @@ Planned improvements, in rough order of interest:
    selection in a per-user config file (`~/.config/pnbapp/config.yaml`, or the OS-dependent
    app config location), settable via `pnbapp config` (see section 4). CLI flags must keep
    overriding config values.
-4. **Rename the `x-pnb-ref` marker.** Allow migrating the extension to a shorter or
-   namespaced name, e.g. `x-ref` or `x-beta-ref` — including reading legacy `x-pnb-ref`
-   (backward compatibility) and a migration path for existing configs.
+4. **Operator-specific markers.** `x-pnb-ref` is Panubo-specific; operators who maintain
+   their own reference repository should be able to use their own marker, e.g. `x-acme-ref`
+   when Acme maintains the reference. So instead of a fixed extension, allow configuring
+   the marker (default `x-pnb-ref`) — e.g. a flag on `pnbapp update` and/or the host-local
+   config from step 3 — and have the update logic resolve the reference app via whatever
+   marker is configured.
 5. **Multiple update sources / update channels (TBD).** Consider supporting several named
    reference sources per host ("update channels") that a pnbapp can be pinned to. This may
    not be needed — revisit only if a real use case appears.
