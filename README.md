@@ -126,28 +126,26 @@ pnbapp template chart ./mychart --filter kind=deployment -- -n dev
 
 ### `pnbapp diff git`
 
-Perform a helm template on a pnbapp directory in the current working tree and a helm template on another git branch and diffs the manifests.
+Performs a helm template on a pnbapp directory in the current working tree and a helm template on another git branch and diffs the manifests. If a **file** is given instead of a directory, its contents are used verbatim as raw Kubernetes manifests (no helm templating), so large pre-rendered manifests can be helmdiffed just like helm charts/releases — both the working-tree version and the base-ref version of the file.
 
 #### Command Flags:
 - **`--base`**: Git ref/branch to compare against (default: `main`).
-- **`--image-tag`**: Docker image tag to inject.
-- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled).
+- **`--image-tag`**: Docker image tag to inject (only used for pnbapp directories).
+- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled; applies to raw manifest files too).
 - **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
 
 The output format of both `--diff-mode` options is documented in [Diff output format](#diff-output-format) under `pnbapp diff dir`.
-
-TODO: support diffing raw Kubernetes manifest files as well as helm templates in both the diff commands (so we can helmdiff large kubernetes manifests in a similar way to how we diff helm charts/releases)
 TODO: consider adding a `--[no-]show-secrets` option to the diff commands
 TODO: consider how to mask secrets in non-helmdiff diff modes
 TODO: consider masking secrets in template output (without breaking the ability to pipe the template output directly to `kubectl apply -f -`)
 
 ### `pnbapp diff dir`
 
-Performs a helm template on two pnbapp directories and diffs the manifests.
+Performs a helm template on two pnbapp directories and diffs the manifests. Each side may also be a **file** containing raw Kubernetes manifests, in which case its contents are diffed verbatim with no helm templating (directory vs file mixes are allowed).
 
 #### Command Flags:
-- **`--image-tag`**: Docker image tag to inject.
-- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled).
+- **`--image-tag`**: Docker image tag to inject (only used for pnbapp directories).
+- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled; applies to raw manifest files too).
 - **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
 
 #### Diff output format
