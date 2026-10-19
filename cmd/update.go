@@ -20,7 +20,7 @@ import (
 type UpdateCmd struct {
 	Paths     []string `arg:"" name:"path"      required:"" help:"Path to a pnbapp directory (or its config.yaml file) to update. Multiple paths may be given."`
 	Ref       string   `       name:"ref"       required:"" help:"Reference source: a local path to a checked-out reference repository, or a git URL (git@, git://, ssh://, http://, https://) which is cloned into (or refreshed from) the reference cache."`
-	RefCache  string   `       name:"ref-cache"             help:"Cache directory for git reference sources (default: OS user cache dir, e.g. ~/.cache/pnbapp)."                                                                                              env:"PNBAPP_REF_CACHE"`
+	RefCache  string   `       name:"ref-cache"             help:"Cache directory for git reference sources (default: the OS user cache dir + pnbapp, e.g. ~/.cache/pnbapp)."                                                                                 env:"PNBAPP_REF_CACHE"`
 	Recursive bool     `       name:"recursive"             help:"Recursively search each path for pnbapp directories; the search stops descending into any directory that contains a config.yaml."                                                                                  short:"r"`
 }
 
@@ -44,11 +44,16 @@ func (c *UpdateCmd) Help() string {
   The --ref argument is normally a local path to a checked-out reference
   repository. It may also be a git repository URL (git@, git://, ssh://,
   http://, https://): the repository is then cloned into the reference cache
-  directory (~/.cache/pnbapp/<repo> by default, override with --ref-cache) and
-  that cached checkout is used as the reference source. An existing cached
-  clone is reused and refreshed (git fetch + pull --ff-only) instead of
-  re-cloned. Git authentication uses the host's credentials (SSH keys,
-  credential helpers, ...).
+  (by default <user cache dir>/pnbapp/<repo>; override the location with
+  --ref-cache) and that cached checkout is used as the reference source. The
+  user cache dir is OS dependent:
+    - Unix:    $XDG_CACHE_HOME if non-empty, else $HOME/.cache  (~/.cache/pnbapp)
+    - macOS:   $HOME/Library/Caches                            (~/Library/Caches/pnbapp)
+    - Windows: %LocalAppData%                                  (%LocalAppData%/pnbapp)
+    - Plan 9:  $home/lib/cache                                 ($home/lib/cache/pnbapp)
+  An existing cached clone is reused and refreshed (git fetch + pull
+  --ff-only) instead of re-cloned. Git authentication uses the host's
+  credentials (SSH keys, credential helpers, ...).
 
   Each pnbapp is processed independently. An error in one pnbapp (e.g. an
   invalid merged config.yaml) is reported, the remaining pnbapps are still
@@ -94,9 +99,9 @@ Examples:
   # Preview the merged config.yaml without writing anything
   pnbapp update . --dryrun --ref ~/panubo/reference-kubernetes
 
-  # Use a git repository as the reference source; it is cloned into
-  # ~/.cache/pnbapp/reference-kubernetes (or --ref-cache) and refreshed on
-  # subsequent runs
+  # Use a git repository as the reference source; it is cloned into the
+  # reference cache (e.g. ~/.cache/pnbapp/reference-kubernetes on Linux, or
+  # --ref-cache) and refreshed on subsequent runs
   pnbapp update -r apps --ref git@github.com:panubo/reference-kubernetes.git`
 }
 
