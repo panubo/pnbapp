@@ -50,7 +50,6 @@ func (c *UpdateCmd) Help() string {
     - Unix:    $XDG_CACHE_HOME if non-empty, else $HOME/.cache  (~/.cache/pnbapp)
     - macOS:   $HOME/Library/Caches                            (~/Library/Caches/pnbapp)
     - Windows: %LocalAppData%                                  (%LocalAppData%/pnbapp)
-    - Plan 9:  $home/lib/cache                                 ($home/lib/cache/pnbapp)
   An existing cached clone is reused and refreshed (git fetch + pull
   --ff-only) instead of re-cloned. Git authentication uses the host's
   credentials (SSH keys, credential helpers, ...).
