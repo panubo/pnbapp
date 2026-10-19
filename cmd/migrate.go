@@ -86,9 +86,11 @@ func (m *MigrateCmd) Run(g *Globals) error {
 		Extensions:     make(map[string]interface{}),
 	}
 
-	// CreateNamespace bool mapping
-	if legacyCfg.NamespaceCreate != "" {
-		isCreate := legacyCfg.NamespaceCreate == "true"
+	// CreateNamespace bool mapping. `createNamespace` defaults to true in the
+	// modern config (see app.Config.CreateNamespaceEnabled), so NAMESPACE_CREATE="true"
+	// (or absent) requires no key; only an explicit false is carried over.
+	if legacyCfg.NamespaceCreate == "false" {
+		isCreate := false
 		modernCfg.CreateNamespace = &isCreate
 	}
 
@@ -235,6 +237,11 @@ func (m *MigrateCmd) Run(g *Globals) error {
 		stderr,
 		"[INFO] Successfully migrated legacy config.sh to modern config.yaml at %s\n",
 		yamlPath,
+	)
+	_, _ = fmt.Fprintf(
+		stderr,
+		"[INFO] Next step: run `pnbapp diff git %s` to verify the migrated config renders identically to the legacy one on the base branch.\n",
+		m.Path,
 	)
 	return nil
 }

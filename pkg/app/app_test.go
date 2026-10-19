@@ -184,3 +184,26 @@ x-another: 42
 		t.Errorf("expected Extensions['x-another'] to be 42, got %v", cfg.Extensions["x-another"])
 	}
 }
+
+func TestCreateNamespaceEnabled(t *testing.T) {
+	truthy := true
+	falsy := false
+
+	cases := []struct {
+		name     string
+		cfg      *Config
+		expected bool
+	}{
+		{"absent key defaults to enabled", &Config{}, true},
+		{"explicit true is enabled", &Config{CreateNamespace: &truthy}, true},
+		{"explicit false is disabled", &Config{CreateNamespace: &falsy}, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.cfg.CreateNamespaceEnabled(); got != tc.expected {
+				t.Errorf("CreateNamespaceEnabled() = %v, want %v", got, tc.expected)
+			}
+		})
+	}
+}

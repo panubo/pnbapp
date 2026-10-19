@@ -107,3 +107,11 @@ func (c *Config) Validate() error {
 	}
 	return nil
 }
+
+// CreateNamespaceEnabled reports whether namespace creation is enabled.
+// The `createNamespace` key is optional and defaults to true, matching the
+// ArgoCD appset default (absent or true enable the CreateNamespace=true sync
+// option); only an explicit `createNamespace: false` disables it.
+func (c *Config) CreateNamespaceEnabled() bool {
+	return c.CreateNamespace == nil || *c.CreateNamespace
+}
