@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/panubo/pnbapp/pkg/helm"
 	"github.com/panubo/pnbapp/pkg/helmdiff/diff"
 	"github.com/panubo/pnbapp/pkg/helmdiff/manifest"
 	"github.com/panubo/pnbapp/pkg/sys"
@@ -24,21 +23,25 @@ type DiffCmd struct {
 // Help provides the long-form manual displayed on "pnbapp diff --help".
 func (c *DiffCmd) Help() string {
 	return `Description:
-  Compares templated outputs. Each variant renders the manifests for two
-  sources and diffs the results, either as a plain unified diff or via the
-  helm diff plugin (which groups the change by resource).
+  Compares manifests from two sources and diffs the results, either as a
+  plain unified diff or via the built-in helm-diff engine (which groups
+  the change by resource).
+
+  Each source may be a pnbapp directory (rendered with helm template)
+  or a single file containing raw Kubernetes manifests (used verbatim,
+  no helm templating). File paths allow helmdiffing large pre-rendered
+  manifests in the same way as helm charts/releases.
 
 Subcommands:
   git   Diff the app in the current working tree against another git ref
         (default: main). Uses a temporary git worktree for the base ref.
-  dir   Diff two pnbapp directories against each other.
+  dir   Diff two pnbapp directories (or manifest files) against each other.
 
 Prerequisites:
-  - helm v3 on PATH (validated at start)
-  - helm 'secrets' plugin (validated at start)
+  - helm v3 and the 'secrets' plugin on PATH when a source is a pnbapp
+    directory (validated before rendering)
   - kubeconform on PATH when --kubeconform is enabled (default: enabled)
-  - helm 'diff' plugin when --diff-mode is helm-diff (default: helm-diff)
-  - git (only for 'diff git'; the app directory must be inside a git repo)
+  - git (only for 'diff git'; the path must be inside a git repo)
   - sops on PATH when the values are encrypted and --sops is enabled
     (default: enabled)
 
@@ -48,21 +51,91 @@ Examples:
   # Diff the current app against the main branch (helm-diff mode)
   pnbapp diff git
 
+  # Diff a raw Kubernetes manifest file against its version on the main
+  # branch (no helm templating involved)
+  pnbapp diff git prod/manifests.yaml
+
   # Diff without decrypting SOPS-encrypted values, so no access to the
   # secrets (e.g. SOPS/KMS credentials) is required
   pnbapp diff git --no-sops
 
   # Diff two directories against each other
-  pnbapp diff dir examples/argocd examples/argocd-staging`
+  pnbapp diff dir examples/argocd examples/argocd-staging
+
+  # Diff two raw manifest files against each other
+  pnbapp diff dir prod/manifests.yaml staging/manifests.yaml`
+}
+
+// renderSide renders one side of a diff into g.Stdout.
+//
+// A file path is used verbatim as raw Kubernetes manifests (no helm
+// templating involved), which allows helmdiffing large pre-rendered
+// manifests. A directory path is treated as a pnbapp app directory and
+// rendered with helm template as usual.
+//
+// It reports whether SOPS decryption was required but disabled.
+func renderSide(g *Globals, path, imageTag string, kubeconform bool) (bool, error) {
+	ctx := context.Background()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		return false, fmt.Errorf("path %s does not exist or is inaccessible: %w", path, err)
+	}
+
+	// Raw manifest mode: use the file contents verbatim, no helm involved.
+	if !info.IsDir() {
+		// #nosec G304 -- file path comes from the user's CLI argument
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return false, fmt.Errorf("failed to read manifest file %s: %w", path, err)
+		}
+
+		stdout := g.Stdout
+		if stdout == nil {
+			stdout = os.Stdout
+		}
+		stderr := g.Stderr
+		if stderr == nil {
+			stderr = os.Stderr
+		}
+
+		if _, err := stdout.Write(data); err != nil {
+			return false, err
+		}
+
+		if kubeconform {
+			kcOut, kcErr := runKubeconform(ctx, g.KubeVersion, data)
+			if kcOut != "" {
+				_, _ = fmt.Fprint(stderr, kcOut)
+			}
+			if kcErr != nil {
+				return false, fmt.Errorf("kubeconform validation failed for %s: %w", path, kcErr)
+			}
+		}
+
+		return false, nil
+	}
+
+	// Pnbapp app directory mode: helm template (which verifies helm itself).
+	cmd := &TemplateCmd{
+		Path:        path,
+		ImageTag:    imageTag,
+		Kubeconform: kubeconform,
+	}
+	if err := cmd.Run(g); err != nil {
+		return false, err
+	}
+
+	return cmd.SopsRequired, nil
 }
 
 // DiffGitCmd implements the "diff git" subcommand.
 type DiffGitCmd struct {
-	Base        string `name:"base"        help:"Git ref/branch to compare against."     default:"main"`
-	Path        string `                   help:"Path to the app directory."             default:"."         arg:"" optional:""`
+	Base        string `name:"base"        help:"Git ref/branch to compare against."                           default:"main"`
+	Path        string `                   help:"Path to the app directory or a raw Kubernetes manifest file." default:"."         arg:"" optional:""`
 	ImageTag    string `name:"image-tag"   help:"Docker image tag to inject."`
-	Kubeconform bool   `name:"kubeconform" help:"Validate YAML output with kubeconform." default:"true"                         negatable:""`
-	DiffMode    string `name:"diff-mode"   help:"Diff mode to use (diff, helm-diff)."    default:"helm-diff"                                 enum:"diff,helm-diff"`
+	Kubeconform bool   `name:"kubeconform" help:"Validate YAML output with kubeconform."                       default:"true"                         negatable:""`
+	DiffMode    string `name:"diff-mode"   help:"Diff mode to use (diff, helm-diff)."                          default:"helm-diff"                                 enum:"diff,helm-diff"`
 }
 
 // Run executes the git diff.
@@ -73,31 +146,42 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 
 	ctx := context.Background()
 
-	if err := helm.VerifySecretsPlugin(ctx); err != nil {
-		return err
-	}
-
 	// Resolve absolute path of d.Path
-	appDir, err := filepath.Abs(d.Path)
+	localPath, err := filepath.Abs(d.Path)
 	if err != nil {
 		return fmt.Errorf("failed to get absolute path for %s: %w", d.Path, err)
 	}
 
+	// A file path is diffed as raw Kubernetes manifests; a directory path is a
+	// pnbapp app directory. Git operations always run in a directory, so when
+	// a file is given we use its parent directory and re-join the base name.
+	localInfo, err := os.Stat(localPath)
+	if err != nil {
+		return fmt.Errorf("path %s does not exist or is inaccessible: %w", d.Path, err)
+	}
+	gitDir := localPath
+	if !localInfo.IsDir() {
+		gitDir = filepath.Dir(localPath)
+	}
+
 	// Resolve git top level
-	_, err = sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-toplevel")
+	_, err = sys.Runner.Run(ctx, "git", "-C", gitDir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return fmt.Errorf("directory is not inside a git repository: %w", err)
 	}
 
 	// Resolve relative prefix from git root
-	prefixOut, err := sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-prefix")
+	prefixOut, err := sys.Runner.Run(ctx, "git", "-C", gitDir, "rev-parse", "--show-prefix")
 	if err != nil {
 		return fmt.Errorf("failed to get git relative path: %w", err)
 	}
-	relDir := strings.TrimSpace(string(prefixOut))
+	relPath := strings.TrimSpace(string(prefixOut))
+	if !localInfo.IsDir() {
+		relPath = filepath.Join(relPath, filepath.Base(localPath))
+	}
 
 	// Verify base ref exists in Git
-	_, err = sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--verify", d.Base)
+	_, err = sys.Runner.Run(ctx, "git", "-C", gitDir, "rev-parse", "--verify", d.Base)
 	if err != nil {
 		return fmt.Errorf("invalid base git ref/branch %s: %w", d.Base, err)
 	}
@@ -115,7 +199,7 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 			context.Background(),
 			"git",
 			"-C",
-			appDir,
+			gitDir,
 			"worktree",
 			"remove",
 			"--force",
@@ -126,15 +210,15 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 	}()
 
 	// Add detached worktree checking out d.Base
-	_, err = sys.Runner.Run(ctx, "git", "-C", appDir, "worktree", "add", "--detach", tmpDir, d.Base)
+	_, err = sys.Runner.Run(ctx, "git", "-C", gitDir, "worktree", "add", "--detach", tmpDir, d.Base)
 	if err != nil {
 		return fmt.Errorf("failed to create temporary git worktree for ref %s: %w", d.Base, err)
 	}
 
-	// Target app directory inside the worktree
-	worktreeAppDir := filepath.Join(tmpDir, relDir)
-	if _, err := os.Stat(worktreeAppDir); err != nil {
-		return fmt.Errorf("directory %s does not exist on base ref %s", relDir, d.Base)
+	// Target path inside the worktree
+	worktreePath := filepath.Join(tmpDir, relPath)
+	if _, err := os.Stat(worktreePath); err != nil {
+		return fmt.Errorf("path %s does not exist on base ref %s", relPath, d.Base)
 	}
 
 	var baseBuf bytes.Buffer
@@ -147,8 +231,8 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 	var wg sync.WaitGroup
 	wg.Add(2)
 
-	var cmdBase *TemplateCmd
-	var cmdLocal *TemplateCmd
+	var baseSops bool
+	var localSops bool
 
 	// Goroutine A: Render Base/Worktree version
 	go func() {
@@ -159,15 +243,10 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 			Stdout:      &baseBuf,
 			Stderr:      &baseStderrBuf,
 		}
-		cmdBase = &TemplateCmd{
-			Path:        worktreeAppDir,
-			ImageTag:    d.ImageTag,
-			Kubeconform: d.Kubeconform,
-		}
-		baseErr = cmdBase.Run(globalsBase)
+		baseSops, baseErr = renderSide(globalsBase, worktreePath, d.ImageTag, d.Kubeconform)
 	}()
 
-	// Goroutine B: Render Local/Working directory version
+	// Goroutine B: Render Local/Working version
 	go func() {
 		defer wg.Done()
 		globalsLocal := &Globals{
@@ -176,12 +255,7 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 			Stdout:      &localBuf,
 			Stderr:      &localStderrBuf,
 		}
-		cmdLocal = &TemplateCmd{
-			Path:        appDir,
-			ImageTag:    d.ImageTag,
-			Kubeconform: d.Kubeconform,
-		}
-		localErr = cmdLocal.Run(globalsLocal)
+		localSops, localErr = renderSide(globalsLocal, localPath, d.ImageTag, d.Kubeconform)
 	}()
 
 	wg.Wait()
@@ -258,7 +332,7 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 		)
 	}
 
-	if cmdBase.SopsRequired || cmdLocal.SopsRequired {
+	if baseSops || localSops {
 		_, _ = fmt.Fprintln(stderr, "WARNING: SOPS decryption was required but SOPS is disabled.")
 	}
 
@@ -267,11 +341,11 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 
 // DiffDirCmd implements the "diff dir" subcommand.
 type DiffDirCmd struct {
-	Dir1        string `arg:"" help:"First directory to template."`
-	Dir2        string `arg:"" help:"Second directory to template."`
-	ImageTag    string `       help:"Docker image tag to inject."            name:"image-tag"`
-	Kubeconform bool   `       help:"Validate YAML output with kubeconform." name:"kubeconform" default:"true"      negatable:""`
-	DiffMode    string `       help:"Diff mode to use (diff, helm-diff)."    name:"diff-mode"   default:"helm-diff"              enum:"diff,helm-diff"`
+	Dir1        string `arg:"" help:"First pnbapp directory or raw Kubernetes manifest file to diff."`
+	Dir2        string `arg:"" help:"Second pnbapp directory or raw Kubernetes manifest file to diff."`
+	ImageTag    string `       help:"Docker image tag to inject."                                      name:"image-tag"`
+	Kubeconform bool   `       help:"Validate YAML output with kubeconform."                           name:"kubeconform" default:"true"      negatable:""`
+	DiffMode    string `       help:"Diff mode to use (diff, helm-diff)."                              name:"diff-mode"   default:"helm-diff"              enum:"diff,helm-diff"`
 }
 
 // Run executes the directory diff.
@@ -281,10 +355,6 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 	}
 
 	ctx := context.Background()
-
-	if err := helm.VerifySecretsPlugin(ctx); err != nil {
-		return err
-	}
 
 	// Resolve absolute paths
 	absDir1, err := filepath.Abs(d.Dir1)
@@ -296,21 +366,13 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 		return fmt.Errorf("failed to get absolute path for %s: %w", d.Dir2, err)
 	}
 
-	// Verify both exist and are directories
-	info1, err := os.Stat(absDir1)
-	if err != nil {
+	// Verify both exist (files are treated as raw Kubernetes manifests, see
+	// renderSide)
+	if _, err := os.Stat(absDir1); err != nil {
 		return fmt.Errorf("path %s does not exist or is inaccessible: %w", d.Dir1, err)
 	}
-	if !info1.IsDir() {
-		return fmt.Errorf("path %s is not a directory", d.Dir1)
-	}
-
-	info2, err := os.Stat(absDir2)
-	if err != nil {
+	if _, err := os.Stat(absDir2); err != nil {
 		return fmt.Errorf("path %s does not exist or is inaccessible: %w", d.Dir2, err)
-	}
-	if !info2.IsDir() {
-		return fmt.Errorf("path %s is not a directory", d.Dir2)
 	}
 
 	// Create a secure temp directory to hold the output files
@@ -332,8 +394,8 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 	var wg sync.WaitGroup
 	wg.Add(2)
 
-	var cmd1 *TemplateCmd
-	var cmd2 *TemplateCmd
+	var dir1Sops bool
+	var dir2Sops bool
 
 	// Goroutine A: Render Dir1 version
 	go func() {
@@ -344,12 +406,7 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 			Stdout:      &dir1Buf,
 			Stderr:      &dir1StderrBuf,
 		}
-		cmd1 = &TemplateCmd{
-			Path:        absDir1,
-			ImageTag:    d.ImageTag,
-			Kubeconform: d.Kubeconform,
-		}
-		dir1Err = cmd1.Run(globals1)
+		dir1Sops, dir1Err = renderSide(globals1, absDir1, d.ImageTag, d.Kubeconform)
 	}()
 
 	// Goroutine B: Render Dir2 version
@@ -361,12 +418,7 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 			Stdout:      &dir2Buf,
 			Stderr:      &dir2StderrBuf,
 		}
-		cmd2 = &TemplateCmd{
-			Path:        absDir2,
-			ImageTag:    d.ImageTag,
-			Kubeconform: d.Kubeconform,
-		}
-		dir2Err = cmd2.Run(globals2)
+		dir2Sops, dir2Err = renderSide(globals2, absDir2, d.ImageTag, d.Kubeconform)
 	}()
 
 	wg.Wait()
@@ -445,7 +497,7 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 		)
 	}
 
-	if cmd1.SopsRequired || cmd2.SopsRequired {
+	if dir1Sops || dir2Sops {
 		_, _ = fmt.Fprintln(stderr, "WARNING: SOPS decryption was required but SOPS is disabled.")
 	}
 
