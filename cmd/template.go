@@ -265,15 +265,16 @@ func (c *TemplateCmd) Run(g *Globals) error {
 			args = append(args, "--post-renderer-args", "--sops-extras")
 		}
 
-		// Support custom migration-phase namespace injection
+		// Resolve the target namespace for post-renderer injection and creation.
+		// createNamespace defaults to true, see app.Config.CreateNamespaceEnabled.
+		createNamespace := cfg.CreateNamespaceEnabled()
 		injectNamespaceEnabled := false
 		if val, ok := cfg.Extensions["x-inject-namespace"]; ok {
 			if boolVal, ok := val.(bool); ok && boolVal {
 				injectNamespaceEnabled = true
 			}
 		}
-		if injectNamespaceEnabled {
-			// Resolve namespace for post-renderer mapping
+		if createNamespace || injectNamespaceEnabled {
 			namespace := cfg.DestNamespace
 			if namespace == "" {
 				repoDirOut, err := sys.Runner.Run(
@@ -297,7 +298,12 @@ func (c *TemplateCmd) Run(g *Globals) error {
 			if namespace != "" {
 				args = append(args, "--post-renderer-args", "--namespace="+namespace)
 			}
-			args = append(args, "--post-renderer-args", "--namespace-inject")
+			if createNamespace {
+				args = append(args, "--post-renderer-args", "--namespace-create")
+			}
+			if injectNamespaceEnabled {
+				args = append(args, "--post-renderer-args", "--namespace-inject")
+			}
 		}
 
 	} else {

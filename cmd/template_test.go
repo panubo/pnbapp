@@ -386,6 +386,122 @@ x-inject-namespace: true
 	}
 }
 
+func TestTemplateCmdRun_CreateNamespace(t *testing.T) {
+	r, dir := newTemplateEnv(t, `
+chart: my-yaml-chart
+repoURL: https://example.com/charts
+destNamespace: override-ns
+createNamespace: true
+`)
+	helmTemplateStream(r, podManifest)
+
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{Path: dir}
+	err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	helmCall, _ := r.CallMatching("helm", "template")
+	argStr := strings.Join(helmCall.Args, " ")
+	// Verify namespace and namespace-create WERE passed to post-renderer-args!
+	for _, expected := range []string{
+		"--post-renderer-args --namespace=override-ns",
+		"--post-renderer-args --namespace-create",
+	} {
+		if !strings.Contains(argStr, expected) {
+			t.Errorf("expected %q in helm arguments, got %q", expected, argStr)
+		}
+	}
+	if strings.Contains(argStr, "--namespace-inject") {
+		t.Errorf("unexpected --namespace-inject in helm arguments, got %q", argStr)
+	}
+}
+
+func TestTemplateCmdRun_CreateNamespaceGenerated(t *testing.T) {
+	r, dir := newTemplateEnv(t, `
+chart: my-yaml-chart
+repoURL: https://example.com/charts
+createNamespace: true
+`)
+	helmTemplateStream(r, podManifest)
+
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{Path: dir}
+	err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// No destNamespace: namespace is generated from the git prefix
+	// (apps/prod/test-app → "test-app").
+	helmCall, _ := r.CallMatching("helm", "template")
+	argStr := strings.Join(helmCall.Args, " ")
+	for _, expected := range []string{
+		"--post-renderer-args --namespace=test-app",
+		"--post-renderer-args --namespace-create",
+	} {
+		if !strings.Contains(argStr, expected) {
+			t.Errorf("expected %q in helm arguments, got %q", expected, argStr)
+		}
+	}
+}
+
+func TestTemplateCmdRun_CreateNamespaceDefaultOn(t *testing.T) {
+	r, dir := newTemplateEnv(t, `
+chart: my-yaml-chart
+repoURL: https://example.com/charts
+`)
+	helmTemplateStream(r, podManifest)
+
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{Path: dir}
+	err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// createNamespace is absent, which defaults to true (ArgoCD appset parity).
+	helmCall, _ := r.CallMatching("helm", "template")
+	argStr := strings.Join(helmCall.Args, " ")
+	for _, expected := range []string{
+		"--post-renderer-args --namespace=test-app",
+		"--post-renderer-args --namespace-create",
+	} {
+		if !strings.Contains(argStr, expected) {
+			t.Errorf("expected %q in helm arguments, got %q", expected, argStr)
+		}
+	}
+}
+
+func TestTemplateCmdRun_CreateNamespaceDisabled(t *testing.T) {
+	r, dir := newTemplateEnv(t, `
+chart: my-yaml-chart
+repoURL: https://example.com/charts
+createNamespace: false
+`)
+	helmTemplateStream(r, podManifest)
+
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{Path: dir}
+	err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// createNamespace: false (or absent) must not trigger namespace creation.
+	helmCall, _ := r.CallMatching("helm", "template")
+	argStr := strings.Join(helmCall.Args, " ")
+	for _, unexpected := range []string{
+		"--namespace-create",
+		"--post-renderer-args --namespace=",
+	} {
+		if strings.Contains(argStr, unexpected) {
+			t.Errorf("unexpected %q in helm arguments, got %q", unexpected, argStr)
+		}
+	}
+}
+
 func TestTemplateCmdRun_ImageTagInjections(t *testing.T) {
 	dir := t.TempDir()
 	r := testutil.NewStubRunner(t).HelmGitDefaults("/my/git/repo", "apps/prod/test-app/")

@@ -82,11 +82,20 @@ IMAGE_REPO_NAME="img-repo"
 		t.Fatal(err)
 	}
 
+	var stderrBuf bytes.Buffer
 	cmd := &MigrateCmd{Path: tempDir}
-	globals := &Globals{}
+	globals := &Globals{Stderr: &stderrBuf}
 
 	if err := cmd.Run(globals); err != nil {
 		t.Fatalf("unexpected migration error: %v", err)
+	}
+
+	// Verify the post-migration suggestion points at `pnbapp diff git`
+	if !strings.Contains(stderrBuf.String(), "pnbapp diff git "+tempDir) {
+		t.Errorf(
+			"expected post-migration `pnbapp diff git` suggestion, got: %q",
+			stderrBuf.String(),
+		)
 	}
 
 	// Verify config.yaml was written correctly and contains all mapped values
@@ -109,7 +118,6 @@ IMAGE_REPO_NAME="img-repo"
 		"targetRevision: 1.2.3",
 		"destNamespace: my-namespace",
 		"releaseName: my-release",
-		"createNamespace: true",
 		"extrasDir: true",
 		"x-sops-extras: true",
 		"x-inject-namespace: true",
@@ -123,6 +131,38 @@ IMAGE_REPO_NAME="img-repo"
 		if !strings.Contains(yamlStr, expected) {
 			t.Errorf("expected config.yaml to contain %q, got:\n%s", expected, yamlStr)
 		}
+	}
+
+	// NAMESPACE_CREATE="true" is the modern default and must be dropped
+	if strings.Contains(yamlStr, "createNamespace") {
+		t.Errorf(
+			"expected createNamespace to be omitted (it is true by default), got:\n%s",
+			yamlStr,
+		)
+	}
+}
+
+func TestMigrateCmdRun_CreateNamespaceFalse(t *testing.T) {
+	tempDir := newMigrateEnv(t, `
+NAMESPACE="my-namespace"
+CHART_NAME="panubo/staticsite"
+NAMESPACE_CREATE="false"
+`)
+
+	cmd := &MigrateCmd{Path: tempDir}
+	if err := cmd.Run(&Globals{Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected migration error: %v", err)
+	}
+
+	// #nosec G304 -- yamlPath is controlled and cleaned safely inside the test suite
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(tempDir, "config.yaml")))
+	if err != nil {
+		t.Fatalf("failed to read migrated config.yaml: %v", err)
+	}
+
+	yamlStr := string(data)
+	if !strings.Contains(yamlStr, "createNamespace: false") {
+		t.Errorf("expected createNamespace: false to be carried over, got:\n%s", yamlStr)
 	}
 }
 
@@ -170,6 +210,14 @@ DEPLOYMENT_NAME="my-release"
 		if !strings.Contains(output, expected) {
 			t.Errorf("expected dry-run output to contain %q, got:\n%s", expected, output)
 		}
+	}
+
+	// Absent NAMESPACE_CREATE must stay absent (createNamespace defaults to true)
+	if strings.Contains(output, "createNamespace") {
+		t.Errorf(
+			"expected createNamespace to be omitted when NAMESPACE_CREATE is absent, got:\n%s",
+			output,
+		)
 	}
 }
 

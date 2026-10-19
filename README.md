@@ -34,6 +34,7 @@ Performs a helm template on a pnbapp directory and outputs the templated Kuberne
 - **`targetRevision`**: Maps to the Helm `--version` argument (defaults to HEAD).
 - **`releaseName`**: Maps to the core Helm release name argument (falls back to an automatically generated name based on the directory path relative to repository root).
 - **`destNamespace`**: Maps to the Helm `--namespace` argument (falls back to an automatically generated namespace based on the directory path relative to repository root).
+- **`createNamespace`**: If not explicitly set to `false`, a `Namespace` object for the target namespace is prepended to the rendered output via the post-renderer (default: enabled, matching the ArgoCD `CreateNamespace=true` sync option default). Only meaningful when the output is applied directly (e.g. `pnbapp template | kubectl apply -f -`); when deployed via ArgoCD the sync option handles it.
 - **`extraValues`**: Maps to additional `-f <file>` values files passed to Helm.
 - **`extrasDir`**: If set to `true`, includes raw Kubernetes manifests inside the `extras/` folder, appending them to the Helm stream via the post-renderer.
 - **`x-sops-extras`**: Transition extension. If set to `true` (and global `--sops` is active), enables decryption of encrypted manifests inside the `extras/` folder by appending `--sops-extras` to the post-renderer.
@@ -256,7 +257,7 @@ Converts a legacy `config.sh` file into a modern, declarative `config.yaml` file
 | **`CHART_VERSION`** | **`targetRevision`** | **Optional**. Transferred directly. |
 | **`NAMESPACE`** | **`destNamespace`** | **Optional**. Transferred directly. |
 | **`DEPLOYMENT_NAME`** | **`releaseName`** | **Optional**. Transferred directly. |
-| **`NAMESPACE_CREATE`** | **`createNamespace`** | **Optional**. Mapped directly as a boolean (`true`/`false`). |
+| **`NAMESPACE_CREATE`** | **`createNamespace`** | **Optional**. `createNamespace` defaults to `true`, so `NAMESPACE_CREATE="true"` (or absent) is dropped during migration; only `NAMESPACE_CREATE="false"` is carried over as `createNamespace: false`. |
 | **`NAMESPACE_INJECT`** | **`x-inject-namespace`** | **Extension**. Mapped directly as a boolean flag. |
 | **`CONTEXT`** / **`K8S_CONTEXT`** | **`x-k8s-server`** | **Extension**. Transferred directly as a string. |
 | **`DOCKER_REGISTRY`** | **`x-docker-registry`** | **Extension**. Transferred directly as a string. |
@@ -419,7 +420,9 @@ extrasDir: true
 # eg. mychart-prod (apps/prod/mychart/config.yaml), subdir-mychart-prod (apps/prod/subdir/mychart/config.yaml)
 releaseName: myrelease
 
-# Optional. Disables the `CreateNamespace=true` SyncOption and unsets the destination.namespace
+# Optional. Defaults to true. Disables the `CreateNamespace=true` SyncOption and unsets
+# the destination.namespace in the ArgoCD appset, and stops `pnbapp template` from
+# prepending a Namespace object to its rendered output
 createNamespace: false
 
 # Optional. Destination namespace name
