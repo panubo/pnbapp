@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -108,7 +109,7 @@ func TestBundlePushCmdRun_UnencryptedSecretsBlocked(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "encryption is disabled") {
 		t.Fatalf("expected unencrypted-secret error, got %v", err)
 	}
-	if _, ok := r.CallMatching("oras"); ok {
+	if _, ok := r.CallMatching("oras", "push"); ok {
 		t.Error("expected oras push to NOT be called")
 	}
 }
@@ -307,6 +308,39 @@ func tarballEntry(t *testing.T, tarball, name string) string {
 	return ""
 }
 
+func TestBundlePushCmdRun_AccessDenied(t *testing.T) {
+	src := setupBundleSource(t)
+
+	r := testutil.NewStubRunner(t)
+	fakeToolOnPath(t, "oras")
+	r.On("oras", func(...string) ([]byte, error) {
+		return nil, errors.New("pull auth for registry.example.com: unauthorized")
+	}, "repo", "tags")
+
+	cmd := &BundlePushCmd{Path: src, ConfigPath: filepath.Join(src, bundleConfigFileName)}
+	err := cmd.Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "cannot access OCI repo") {
+		t.Fatalf("expected access error, got %v", err)
+	}
+	// The access check must run before rendering/encryption.
+	if _, ok := r.CallMatching("sops"); ok {
+		t.Error("expected sops to NOT be called when the repo is inaccessible")
+	}
+}
+
+func TestBundlePushCmdRun_OrasMissing(t *testing.T) {
+	src := setupBundleSource(t)
+	testutil.NewStubRunner(t)
+	// Empty PATH so oras discovery fails.
+	t.Setenv("PATH", filepath.Join(t.TempDir(), "empty-bin"))
+
+	cmd := &BundlePushCmd{Path: src, ConfigPath: filepath.Join(src, bundleConfigFileName)}
+	err := cmd.Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "oras not found on PATH") {
+		t.Fatalf("expected oras-missing error, got %v", err)
+	}
+}
+
 func TestBundlePushCmdRun_MissingConfig(t *testing.T) {
 	src := t.TempDir()
 	testutil.NewStubRunner(t)
@@ -430,6 +464,44 @@ func TestBundleInfoCmdRun(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("info output missing %q:\n%s", want, stdout.String())
 		}
+	}
+}
+
+func TestBundleInfoCmdRun_AccessDenied(t *testing.T) {
+	base := t.TempDir()
+	configPath := writeBundleConfig(t, base, "repo: registry.example.com/acme/bundle\n")
+
+	r := testutil.NewStubRunner(t)
+	fakeToolOnPath(t, "oras")
+	r.On("oras", func(...string) ([]byte, error) {
+		return nil, errors.New("pull auth for registry.example.com: unauthorized")
+	}, "repo", "tags")
+
+	var stdout bytes.Buffer
+	cmd := &BundleInfoCmd{ConfigPath: configPath, Path: base}
+	err := cmd.Run(&Globals{Stdout: &stdout, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "cannot access OCI repo") {
+		t.Fatalf("expected access error, got %v", err)
+	}
+}
+
+func TestBundleInfoCmdRun_OrasMissing(t *testing.T) {
+	base := t.TempDir()
+	configPath := writeBundleConfig(t, base, "repo: registry.example.com/acme/bundle\n")
+	testutil.NewStubRunner(t)
+	// Empty PATH so oras discovery fails; info must stay informative.
+	t.Setenv("PATH", filepath.Join(base, "empty-bin"))
+
+	var stdout, stderr bytes.Buffer
+	cmd := &BundleInfoCmd{ConfigPath: configPath, Path: base}
+	if err := cmd.Run(&Globals{Stdout: &stdout, Stderr: &stderr}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "unknown") {
+		t.Errorf("expected latest tag to be unknown, got: %s", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "oras not found on PATH") {
+		t.Errorf("expected oras warning on stderr, got: %s", stderr.String())
 	}
 }
 

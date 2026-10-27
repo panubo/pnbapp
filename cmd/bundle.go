@@ -238,6 +238,40 @@ func (c *BundlePushCmd) Run(g *Globals) error {
 		return err
 	}
 
+	// Access check up front: listing tags verifies we can reach the repo
+	// (denied access fails here instead of after an expensive render).
+	// In dryrun mode the repo may be unreachable; fall back to an untagged
+	// tarball in that case.
+	latest := 0
+	if !bundle.TagToolingAvailable() {
+		if g.DryRun {
+			_, _ = fmt.Fprintf(
+				stderr,
+				"WARNING: oras not found on PATH; assuming empty repo (dryrun: writing untagged tarball)\n",
+			)
+		} else {
+			return fmt.Errorf(
+				"oras not found on PATH; required to access the OCI repo %s",
+				cfg.Repo,
+			)
+		}
+	} else {
+		n, err := bundle.LatestTag(ctx, cfg.Repo)
+		if err != nil {
+			if g.DryRun {
+				_, _ = fmt.Fprintf(stderr, "WARNING: %v (dryrun: writing untagged tarball)\n", err)
+			} else {
+				return fmt.Errorf(
+					"cannot access OCI repo %s (access denied or unreachable?): %w",
+					cfg.Repo,
+					err,
+				)
+			}
+		}
+		latest = n
+	}
+	nextTag := latest + 1
+
 	scratch, paths, cleanup, err := bundle.Gather(
 		c.Path,
 		newAppRenderer(g, c.ImageTag, c.Kubeconform),
@@ -271,19 +305,6 @@ func (c *BundlePushCmd) Run(g *Globals) error {
 			return err
 		}
 	}
-
-	// Resolve the next tag. In dryrun mode the repo may be unreachable; fall
-	// back to an untagged tarball in that case.
-	nextTag, err := bundle.LatestTag(ctx, cfg.Repo)
-	if err != nil {
-		if g.DryRun {
-			_, _ = fmt.Fprintf(stderr, "WARNING: %v (dryrun: writing untagged tarball)\n", err)
-			nextTag = 0
-		} else {
-			return fmt.Errorf("failed to list tags for %s: %w", cfg.Repo, err)
-		}
-	}
-	nextTag++
 
 	if g.DryRun {
 		tarball, err := writeBundleTarball(nextTag, scratch)
@@ -438,17 +459,29 @@ func (c *BundleInfoCmd) Run(g *Globals) error {
 	if stdout == nil {
 		stdout = os.Stdout
 	}
-	warn := func(format string, args ...any) {
-		_, _ = fmt.Fprintf(os.Stderr, "WARNING: "+format+"\n", args...)
+	stderr := g.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
 	}
-
-	if !bundle.TagToolingAvailable() {
-		warn("oras not found on PATH; latest tag cannot be resolved")
+	warn := func(format string, args ...any) {
+		_, _ = fmt.Fprintf(stderr, "WARNING: "+format+"\n", args...)
 	}
 
 	latestStr := "unknown"
-	if n, err := bundle.LatestTag(ctx, cfg.Repo); err == nil {
+	if bundle.TagToolingAvailable() {
+		// Listing tags doubles as an access check: denied access (401/403
+		// etc.) or an unreachable repo is an error, not "unknown".
+		n, err := bundle.LatestTag(ctx, cfg.Repo)
+		if err != nil {
+			return fmt.Errorf(
+				"cannot access OCI repo %s (access denied or unreachable?): %w",
+				cfg.Repo,
+				err,
+			)
+		}
 		latestStr = fmt.Sprintf("%d", n)
+	} else {
+		warn("oras not found on PATH; latest tag cannot be resolved")
 	}
 
 	currentStr := ""
