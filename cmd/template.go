@@ -34,15 +34,22 @@ var ErrImageTagRequired = errors.New("--image-tag is required")
 
 // TemplateCmd implements the template subcommand.
 type TemplateCmd struct {
-	Path         string   `arg:"" optional:"" default:"."    help:"Path to the pnbapp directory containing config.yaml or config.sh."`
-	ImageTag     string   `                                  help:"Legacy: Docker image tag to inject, only applied when the config sets x-image-tag-path (legacy IMAGE_TAG_PATH) and only useful when deploying via pnbapp install rather than ArgoCD."                            name:"image-tag"`
-	Colour       *bool    `                                  help:"Enable or disable colorized output."                                                                                                                                                                                                negatable:""`
-	Color        *bool    `                                  help:"Enable or disable colorized output (alias)."                                                                                                                                                                                        negatable:""`
-	Debug        bool     `                                  help:"Enable debug output for helm template."                                                                                                                                                                          name:"debug"`
-	Kubeconform  bool     `                   default:"true" help:"Validate YAML output with kubeconform."                                                                                                                                                                          name:"kubeconform" negatable:""`
-	SopsRequired bool     `                                                                                                                                                                                                                                                                                         kong:"-"`
-	Filter       []string `                                  help:"Filter rendered manifests (repeatable: comma-separated constraints within one flag are AND, multiple flags are OR). Constraints: kind=<value>, name=<value>, label:<key>[=<value>], annotation:<key>[=<value>]." name:"filter"                            sep:"none"`
-	Rest         []string `arg:"" optional:""                help:"Chart path when using 'chart' mode. Do not use in pnbapp mode. Additional arguments after the chart path must follow the -- separator."                                                                          name:"args"`
+	Path        string `arg:"" optional:"" default:"."    help:"Path to the pnbapp directory containing config.yaml or config.sh."`
+	ImageTag    string `                                  help:"Legacy: Docker image tag to inject, only applied when the config sets x-image-tag-path (legacy IMAGE_TAG_PATH) and only useful when deploying via pnbapp install rather than ArgoCD." name:"image-tag"`
+	Colour      *bool  `                                  help:"Enable or disable colorized output."                                                                                                                                                                     negatable:""`
+	Color       *bool  `                                  help:"Enable or disable colorized output (alias)."                                                                                                                                                             negatable:""`
+	Debug       bool   `                                  help:"Enable debug output for helm template."                                                                                                                                               name:"debug"`
+	Kubeconform bool   `                   default:"true" help:"Validate YAML output with kubeconform."                                                                                                                                               name:"kubeconform" negatable:""`
+	// CreateNamespace is a tri-state override of config.yaml: nil defers to the
+	// config, --create-namespace forces creation on, --no-create-namespace forces
+	// it off. NOTE: never set a `default` on this pointer field! It is a *bool
+	// precisely so "unset" stays distinguishable from an explicit value; a
+	// default would make the flag always non-nil and silently override the
+	// config's `createNamespace: false`.
+	CreateNamespace *bool    `help:"Force namespace creation on or off, overriding createNamespace in config.yaml. Default: defer to config.yaml (which defaults to true)."                                                                          name:"create-namespace" negatable:""`
+	SopsRequired    bool     `                                                                                                                                                                                                                                                            kong:"-"`
+	Filter          []string `help:"Filter rendered manifests (repeatable: comma-separated constraints within one flag are AND, multiple flags are OR). Constraints: kind=<value>, name=<value>, label:<key>[=<value>], annotation:<key>[=<value>]." name:"filter"                                 sep:"none"`
+	Rest            []string `help:"Chart path when using 'chart' mode. Do not use in pnbapp mode. Additional arguments after the chart path must follow the -- separator."                                                                          name:"args"                                              arg:"" optional:""`
 }
 
 // Help provides the long-form manual displayed on "pnbapp template --help".
@@ -60,6 +67,14 @@ func (c *TemplateCmd) Help() string {
   only useful when deploying with pnbapp install rather than ArgoCD, which
   manages image tags itself. When that path is configured, --image-tag is
   required.
+
+  Note on --[no-]create-namespace: namespace creation is controlled by the
+  config.yaml createNamespace key (absent or true enables it, matching the
+  ArgoCD CreateNamespace=true sync option default). --no-create-namespace
+  suppresses the generated Namespace object without editing config.yaml, and
+  --create-namespace forces it on. When neither is given, the config decides.
+  This flag only affects pnbapp template; pnbapp install has its own
+  independent --[no-]create-namespace flag (default: enabled).
 
 Prerequisites:
   - helm v3 on PATH (validated at start)
@@ -82,6 +97,10 @@ Examples:
 
   # Render only Service manifests and apply them directly
   pnbapp template examples/argocd --filter kind=service | kubectl apply -f -
+
+  # Render without the generated Namespace object (the config leaves
+  # createNamespace at its default of true; this override needs no edit)
+  pnbapp template examples/argocd --no-create-namespace | kubectl apply -f -
 
 Chart mode (for chart development, no pnbapp config required):
   # Render a raw Helm chart with pnbapp's colour, filtering, and kubeconform
@@ -120,6 +139,11 @@ func (c *TemplateCmd) Run(g *Globals) error {
 
 	// Chart mode: "pnbapp template chart PATH -- [HELM ARGS...]"
 	if c.Path == "chart" {
+		// Chart mode renders a raw chart with no pnbapp config and never adds a
+		// post-renderer, so namespace creation cannot be requested there.
+		if c.CreateNamespace != nil {
+			return fmt.Errorf("--[no-]create-namespace is not supported in 'template chart' mode")
+		}
 		return c.runChartMode(g)
 	}
 
@@ -267,6 +291,10 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		// Resolve the target namespace for post-renderer injection and creation.
 		// createNamespace defaults to true, see app.Config.CreateNamespaceEnabled.
 		createNamespace := cfg.CreateNamespaceEnabled()
+		// An explicit --[no-]create-namespace flag overrides the config.
+		if c.CreateNamespace != nil {
+			createNamespace = *c.CreateNamespace
+		}
 		injectNamespaceEnabled := false
 		if val, ok := cfg.Extensions["x-inject-namespace"]; ok {
 			if boolVal, ok := val.(bool); ok && boolVal {
@@ -362,7 +390,13 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		}
 		args = append(args, "--post-renderer-args", "--namespace="+namespace)
 
-		if legacyCfg.NamespaceCreate == "true" {
+		// Legacy NAMESPACE_CREATE="true" enables creation by default; an explicit
+		// --[no-]create-namespace flag overrides the legacy config.
+		createNamespace := legacyCfg.NamespaceCreate == "true"
+		if c.CreateNamespace != nil {
+			createNamespace = *c.CreateNamespace
+		}
+		if createNamespace {
 			args = append(args, "--post-renderer-args", "--namespace-create")
 		}
 		if legacyCfg.NamespaceInject == "true" {

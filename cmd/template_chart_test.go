@@ -75,6 +75,24 @@ func TestTemplateChartModeStrayPositional(t *testing.T) {
 	}
 }
 
+// TestTemplateChartModeRejectsCreateNamespaceFlag: chart mode has no pnbapp
+// config and never adds a post-renderer, so the namespace flag is rejected
+// rather than silently ignored.
+func TestTemplateChartModeRejectsCreateNamespaceFlag(t *testing.T) {
+	_, chartDir := newChartEnv(t, "mychart")
+
+	for _, flag := range []*bool{boolPtr(true), boolPtr(false)} {
+		cmd := &TemplateCmd{Path: "chart", Rest: []string{chartDir}, CreateNamespace: flag}
+		err := cmd.Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
+		if err == nil {
+			t.Fatalf("expected error for --[no-]create-namespace in chart mode, got nil")
+		}
+		if !strings.Contains(err.Error(), "not supported in 'template chart' mode") {
+			t.Errorf("unexpected error: %v", err)
+		}
+	}
+}
+
 func TestTemplateChartModeNotADirectory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a-file")
 	if err := os.WriteFile(file, []byte("x"), 0600); err != nil {

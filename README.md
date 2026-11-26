@@ -47,7 +47,7 @@ Performs a helm template on a pnbapp directory and outputs the templated Kuberne
 - **`targetRevision`**: Maps to the Helm `--version` argument (defaults to HEAD).
 - **`releaseName`**: Maps to the core Helm release name argument (falls back to an automatically generated name based on the directory path relative to repository root).
 - **`destNamespace`**: Maps to the Helm `--namespace` argument (falls back to an automatically generated namespace based on the directory path relative to repository root).
-- **`createNamespace`**: If not explicitly set to `false`, a `Namespace` object for the target namespace is prepended to the rendered output via the post-renderer (default: enabled, matching the ArgoCD `CreateNamespace=true` sync option default). Only meaningful when the output is applied directly (e.g. `pnbapp template | kubectl apply -f -`); when deployed via ArgoCD the sync option handles it.
+- **`createNamespace`**: If not explicitly set to `false`, a `Namespace` object for the target namespace is prepended to the rendered output via the post-renderer (default: enabled, matching the ArgoCD `CreateNamespace=true` sync option default). Only meaningful when the output is applied directly (e.g. `pnbapp template | kubectl apply -f -`); when deployed via ArgoCD the sync option handles it. `pnbapp template` flags `--[no-]create-namespace` override this key for a single run without editing `config.yaml`.
 - **`extraValues`**: Maps to additional `-f <file>` values files passed to Helm.
 - **`extrasDir`**: If set to `true`, includes raw Kubernetes manifests inside the `extras/` folder, appending them to the Helm stream via the post-renderer.
 - **`x-sops-extras`**: Transition extension. If set to `true` (and global `--sops` is active), enables decryption of encrypted manifests inside the `extras/` folder by appending `--sops-extras` to the post-renderer.
@@ -56,6 +56,7 @@ Performs a helm template on a pnbapp directory and outputs the templated Kuberne
 - **`--[no-]colour` / `--[no-]color`**: Enable or disable colorized output using Chroma. Override default terminal and pipe detection.
 - **`--debug`**: Enable debug output for the underlying helm template execution.
 - **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML output with `kubeconform -strict -ignore-missing-schemas` (default: enabled). By default the bundled schemas and the Datree CRDs catalog are used; see the global `--[no-]kubeconform-crds`, `--kubeconform-schema-location`, and cache flags. When `--filter` is used, validation runs against the filtered output.
+- **`--[no-]create-namespace`**: Force namespace creation on (`--create-namespace`) or off (`--no-create-namespace`), overriding the `createNamespace` config key for this run. When neither is given, the config key decides (absent or `true` ⇒ enabled). The generated `Namespace` object cannot be excluded with `--filter` (filter constraints have no negation), so this is the way to drop it. Not supported in `template chart` mode. Note that `pnbapp install` has a separate `--[no-]create-namespace` flag that is **not** driven by the config key.
 - **`--filter`**: Render only a subset of generated manifests (see Manifest Filtering below). Filtering runs after the full helm template + post-renderer pipeline, so `extrasDir` manifests are filtered too; matching documents are emitted exactly as helm rendered them (key order, quoting, comments, and indentation are preserved).
 
 TODO: Add --recursive
@@ -226,7 +227,7 @@ Performs a `helm upgrade --install` on a pnbapp directory (supporting both legac
 
 #### Command Flags:
 - **`--image-tag`**: Docker image tag to inject.
-- **`--[no-]create-namespace`**: Create the target namespace if it does not exist (default: enabled). Disabled during `--diff`.
+- **`--[no-]create-namespace`**: Create the target namespace if it does not exist (default: enabled). Disabled during `--diff`. This flag is intentionally independent of the `createNamespace` config key: `install` always defaults to creating the namespace, while `template` derives its default from `config.yaml`. Use `--no-create-namespace` with either command to opt out for a single run.
 - **`--diff`**: Runs `helm diff upgrade --install` instead of applying the changes.
 - **`--reinstall`**: Looks up the currently installed image tag in-cluster using the configured `IMAGE_TAG_PATH` / `x-image-tag-path` and redeploys using that same tag.
 - **`--additional-args`**: Custom additional arguments to pass directly to `helm upgrade` (e.g., `--timeout 300s --no-hooks`). Ignored during `--diff`.
@@ -435,7 +436,9 @@ releaseName: myrelease
 
 # Optional. Defaults to true. Disables the `CreateNamespace=true` SyncOption and unsets
 # the destination.namespace in the ArgoCD appset, and stops `pnbapp template` from
-# prepending a Namespace object to its rendered output
+# prepending a Namespace object to its rendered output.
+# `pnbapp template --no-create-namespace` overrides this per run; `pnbapp install`
+# ignores it (its own --[no-]create-namespace flag governs helm install).
 createNamespace: false
 
 # Optional. Destination namespace name
