@@ -128,6 +128,6 @@ func (c *TemplateCmd) runChartMode(g *Globals) error {
 	colorEnabled := isColorEnabled(c.Colour, stdout)
 	return executeAndProcessTemplate(
 		ctx, stdout, stderr, args,
-		filterGroups, c.Kubeconform, g.KubeVersion, colorEnabled,
+		filterGroups, g.kubeconformOptions(c.Kubeconform), colorEnabled,
 	)
 }

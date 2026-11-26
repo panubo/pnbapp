@@ -211,12 +211,16 @@ func newAppRenderer(
 		// local tarball; only the oras push is skipped. This matches the
 		// bash reference, where DRYRUN is only consulted in push().
 		globals := &Globals{
-			Sops:        g.Sops,
-			KubeVersion: g.KubeVersion,
-			Verbose:     g.Verbose,
-			DryRun:      false,
-			Stdout:      &outBuf,
-			Stderr:      os.Stderr,
+			Sops:                       g.Sops,
+			KubeVersion:                g.KubeVersion,
+			KubeconformCRDs:            g.KubeconformCRDs,
+			KubeconformSchemaLocations: g.KubeconformSchemaLocations,
+			KubeconformCache:           g.KubeconformCache,
+			KubeconformCacheDir:        g.KubeconformCacheDir,
+			Verbose:                    g.Verbose,
+			DryRun:                     false,
+			Stdout:                     &outBuf,
+			Stderr:                     os.Stderr,
 		}
 		if err := cmd.Run(globals); err != nil {
 			return nil, err

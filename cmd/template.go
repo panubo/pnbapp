@@ -3,7 +3,6 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -388,8 +387,7 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		stderr,
 		args,
 		filterGroups,
-		c.Kubeconform,
-		g.KubeVersion,
+		g.kubeconformOptions(c.Kubeconform),
 		colorEnabled,
 	)
 
@@ -443,117 +441,6 @@ func hasSopsInExtras(cPath string) bool {
 	return false
 }
 
-type KubeconformValidationError struct {
-	Path string `json:"path"`
-	Msg  string `json:"msg"`
-}
-
-type KubeconformResource struct {
-	Filename         string                       `json:"filename"`
-	Kind             string                       `json:"kind"`
-	Name             string                       `json:"name"`
-	Version          string                       `json:"version"`
-	Status           string                       `json:"status"`
-	Msg              string                       `json:"msg"`
-	ValidationErrors []KubeconformValidationError `json:"validationErrors"`
-}
-
-type KubeconformSummary struct {
-	Valid   int `json:"valid"`
-	Invalid int `json:"invalid"`
-	Errors  int `json:"errors"`
-	Skipped int `json:"skipped"`
-}
-
-type KubeconformOutput struct {
-	Resources []KubeconformResource `json:"resources"`
-	Summary   KubeconformSummary    `json:"summary"`
-}
-
-func formatKubeVersion(v string) string {
-	if strings.Count(v, ".") == 1 {
-		return v + ".0"
-	}
-	return v
-}
-
-func runKubeconform(ctx context.Context, kubeVersion string, yamlBytes []byte) (string, error) {
-	var kubeconformStdout bytes.Buffer
-	var kubeconformStderr bytes.Buffer
-
-	kubeVersionFormatted := formatKubeVersion(kubeVersion)
-
-	err := sys.Runner.RunStream(
-		ctx,
-		&kubeconformStdout,
-		&kubeconformStderr,
-		bytes.NewReader(yamlBytes),
-		"kubeconform",
-		"-strict",
-		"-kubernetes-version",
-		kubeVersionFormatted,
-		"-output",
-		"json",
-		"-summary",
-		"-ignore-missing-schemas",
-		"-",
-	)
-
-	var out KubeconformOutput
-	unmarshalErr := json.Unmarshal(kubeconformStdout.Bytes(), &out)
-
-	var outputBuilder strings.Builder
-
-	if unmarshalErr == nil {
-		for _, res := range out.Resources {
-			if res.Status != "statusValid" {
-				if len(res.ValidationErrors) > 0 {
-					for _, valErr := range res.ValidationErrors {
-						_, _ = fmt.Fprintf(
-							&outputBuilder,
-							"%s %s (%s): %s\n",
-							res.Kind,
-							res.Name,
-							res.Status,
-							valErr.Msg,
-						)
-					}
-				} else if res.Msg != "" {
-					_, _ = fmt.Fprintf(
-						&outputBuilder,
-						"%s %s (%s): %s\n",
-						res.Kind,
-						res.Name,
-						res.Status,
-						res.Msg,
-					)
-				}
-			}
-		}
-
-		sum := out.Summary
-		if sum.Invalid > 0 || sum.Errors > 0 || sum.Skipped > 0 {
-			_, _ = fmt.Fprintf(
-				&outputBuilder,
-				"WARNING: Kubeconform validation found invalid, error, or skipped resources (Summary - Valid: %d, Invalid: %d, Errors: %d, Skipped: %d)\n",
-				sum.Valid,
-				sum.Invalid,
-				sum.Errors,
-				sum.Skipped,
-			)
-		}
-	} else {
-		if kubeconformStdout.Len() > 0 {
-			outputBuilder.WriteString(kubeconformStdout.String())
-		}
-		if kubeconformStderr.Len() > 0 {
-			outputBuilder.WriteString(kubeconformStderr.String())
-		}
-	}
-
-	return outputBuilder.String(), err
-}
-
 // isTerminal is a package-level variable (rather than a plain function) so
 // tests can stub out the TTY check without a real PTY.
 var isTerminal = func(w io.Writer) bool {
@@ -592,11 +479,10 @@ func executeAndProcessTemplate(
 	stdout, stderr io.Writer,
 	helmArgs []string,
 	filterGroups [][]filter.Constraint,
-	kubeconformEnabled bool,
-	kubeVersion string,
+	kubeconformOpts KubeconformOptions,
 	colorEnabled bool,
 ) error {
-	bufferNeeded := colorEnabled || kubeconformEnabled || len(filterGroups) > 0
+	bufferNeeded := colorEnabled || kubeconformOpts.Enabled || len(filterGroups) > 0
 
 	templateOut := stdout
 	var buf bytes.Buffer
@@ -629,8 +515,8 @@ func executeAndProcessTemplate(
 
 	var kubeconformOutput string
 	var kubeconformErr error
-	if kubeconformEnabled {
-		kubeconformOutput, kubeconformErr = runKubeconform(ctx, kubeVersion, manifestBytes)
+	if kubeconformOpts.Enabled {
+		kubeconformOutput, kubeconformErr = runKubeconform(ctx, kubeconformOpts, manifestBytes)
 	}
 
 	if bufferNeeded {

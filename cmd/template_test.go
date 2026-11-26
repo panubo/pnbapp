@@ -811,9 +811,10 @@ func TestTemplateCmdRun_Kubeconform(t *testing.T) {
 		var stderrBuf, stdoutBuf bytes.Buffer
 		cmd := &TemplateCmd{Path: dir, Kubeconform: true}
 		err := cmd.Run(&Globals{
-			KubeVersion: "1.34",
-			Stdout:      &stdoutBuf,
-			Stderr:      &stderrBuf,
+			KubeVersion:     "1.34",
+			KubeconformCRDs: true,
+			Stdout:          &stdoutBuf,
+			Stderr:          &stderrBuf,
 		})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -829,9 +830,49 @@ func TestTemplateCmdRun_Kubeconform(t *testing.T) {
 			t.Errorf("expected -kubernetes-version 1.34.0 in kubeconform arguments: %v",
 				kubeconformCall.Args)
 		}
+		locations := flagValues(kubeconformCall.Args, "-schema-location")
+		if len(locations) != 2 ||
+			locations[0] != bundledKubeconformSchemaLocation ||
+			locations[1] != datreeCRDCatalogSchemaLocation {
+			t.Errorf("expected default schema locations, got %v", locations)
+		}
+		if containsToken(kubeconformCall.Args, "-cache") {
+			t.Errorf("expected no -cache when caching is disabled: %v", kubeconformCall.Args)
+		}
 		if stderrBuf.String() != "" {
 			t.Errorf("expected no kubeconform output on perfect success, got: %q",
 				stderrBuf.String())
+		}
+	})
+
+	t.Run("CRDs disabled uses only bundled schemas", func(t *testing.T) {
+		r := testutil.NewStubRunner(t).HelmGitDefaults("/my/git/repo", "apps/prod/test-app/")
+		helmTemplateStream(r, validPod)
+		r.OnStream("kubeconform", func(
+			stdout, stderr io.Writer, stdin io.Reader, args ...string,
+		) error {
+			_, _ = stdout.Write([]byte(validJSON))
+			return nil
+		})
+
+		var stderrBuf, stdoutBuf bytes.Buffer
+		cmd := &TemplateCmd{Path: dir, Kubeconform: true}
+		err := cmd.Run(&Globals{
+			KubeVersion:     "1.34",
+			KubeconformCRDs: false,
+			Stdout:          &stdoutBuf,
+			Stderr:          &stderrBuf,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		kubeconformCall, ok := r.CallMatching("kubeconform")
+		if !ok {
+			t.Fatal("expected kubeconform to be called")
+		}
+		locations := flagValues(kubeconformCall.Args, "-schema-location")
+		if len(locations) != 1 || locations[0] != bundledKubeconformSchemaLocation {
+			t.Errorf("expected only the bundled schema location, got %v", locations)
 		}
 	})
 
