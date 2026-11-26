@@ -104,7 +104,7 @@ func renderSide(g *Globals, path, imageTag string, kubeconform bool) (bool, erro
 		}
 
 		if kubeconform {
-			kcOut, kcErr := runKubeconform(ctx, g.KubeVersion, data)
+			kcOut, kcErr := runKubeconform(ctx, g.kubeconformOptions(true), data)
 			if kcOut != "" {
 				_, _ = fmt.Fprint(stderr, kcOut)
 			}
@@ -238,10 +238,14 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 	go func() {
 		defer wg.Done()
 		globalsBase := &Globals{
-			Sops:        g.Sops,
-			KubeVersion: g.KubeVersion,
-			Stdout:      &baseBuf,
-			Stderr:      &baseStderrBuf,
+			Sops:                       g.Sops,
+			KubeVersion:                g.KubeVersion,
+			KubeconformCRDs:            g.KubeconformCRDs,
+			KubeconformSchemaLocations: g.KubeconformSchemaLocations,
+			KubeconformCache:           g.KubeconformCache,
+			KubeconformCacheDir:        g.KubeconformCacheDir,
+			Stdout:                     &baseBuf,
+			Stderr:                     &baseStderrBuf,
 		}
 		baseSops, baseErr = renderSide(globalsBase, worktreePath, d.ImageTag, d.Kubeconform)
 	}()
@@ -250,10 +254,14 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 	go func() {
 		defer wg.Done()
 		globalsLocal := &Globals{
-			Sops:        g.Sops,
-			KubeVersion: g.KubeVersion,
-			Stdout:      &localBuf,
-			Stderr:      &localStderrBuf,
+			Sops:                       g.Sops,
+			KubeVersion:                g.KubeVersion,
+			KubeconformCRDs:            g.KubeconformCRDs,
+			KubeconformSchemaLocations: g.KubeconformSchemaLocations,
+			KubeconformCache:           g.KubeconformCache,
+			KubeconformCacheDir:        g.KubeconformCacheDir,
+			Stdout:                     &localBuf,
+			Stderr:                     &localStderrBuf,
 		}
 		localSops, localErr = renderSide(globalsLocal, localPath, d.ImageTag, d.Kubeconform)
 	}()
@@ -401,10 +409,14 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 	go func() {
 		defer wg.Done()
 		globals1 := &Globals{
-			Sops:        g.Sops,
-			KubeVersion: g.KubeVersion,
-			Stdout:      &dir1Buf,
-			Stderr:      &dir1StderrBuf,
+			Sops:                       g.Sops,
+			KubeVersion:                g.KubeVersion,
+			KubeconformCRDs:            g.KubeconformCRDs,
+			KubeconformSchemaLocations: g.KubeconformSchemaLocations,
+			KubeconformCache:           g.KubeconformCache,
+			KubeconformCacheDir:        g.KubeconformCacheDir,
+			Stdout:                     &dir1Buf,
+			Stderr:                     &dir1StderrBuf,
 		}
 		dir1Sops, dir1Err = renderSide(globals1, absDir1, d.ImageTag, d.Kubeconform)
 	}()
@@ -413,10 +425,14 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 	go func() {
 		defer wg.Done()
 		globals2 := &Globals{
-			Sops:        g.Sops,
-			KubeVersion: g.KubeVersion,
-			Stdout:      &dir2Buf,
-			Stderr:      &dir2StderrBuf,
+			Sops:                       g.Sops,
+			KubeVersion:                g.KubeVersion,
+			KubeconformCRDs:            g.KubeconformCRDs,
+			KubeconformSchemaLocations: g.KubeconformSchemaLocations,
+			KubeconformCache:           g.KubeconformCache,
+			KubeconformCacheDir:        g.KubeconformCacheDir,
+			Stdout:                     &dir2Buf,
+			Stderr:                     &dir2StderrBuf,
 		}
 		dir2Sops, dir2Err = renderSide(globals2, absDir2, d.ImageTag, d.Kubeconform)
 	}()

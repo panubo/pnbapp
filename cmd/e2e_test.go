@@ -152,7 +152,11 @@ func TestE2E_Template_PostRenderer(t *testing.T) {
 	// Run the real CLI.
 	run := exec.Command(binPath, "template", appDir)
 	run.Dir = repoDir
-	run.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	run.Env = append(
+		os.Environ(),
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"HOME="+t.TempDir(),
+	)
 	var stdout, stderr strings.Builder
 	run.Stdout = &stdout
 	run.Stderr = &stderr
@@ -310,6 +314,7 @@ func TestE2E_Bundle_PushPullRoundtrip(t *testing.T) {
 		os.Environ(),
 		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"FAKE_REGISTRY="+registry,
+		"HOME="+t.TempDir(),
 	)
 
 	// --- push ---

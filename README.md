@@ -4,7 +4,7 @@ CLI tool for managing Kubernetes applications with Helm and ArgoCD.
 
 ### System Dependencies
 - **Helm v3** (Required)
-- **Kubeconform** (Required, used to validate generated Kubernetes manifests using `-strict -skip-missing-schemas` validation)
+- **Kubeconform** (Required, used to validate generated Kubernetes manifests using `-strict -ignore-missing-schemas` validation, with the bundled schemas plus the [Datree CRDs catalog](https://github.com/datreeio/CRDs-catalog))
 - **SOPS** (Optional, required if decrypting raw secrets inside `extras/` using `x-sops-extras: true` and `--sops`)
 - **oras** (Optional, required by the `bundle` subcommands to push/pull OCI artifacts and list repository tags)
 
@@ -19,6 +19,19 @@ These options are supported across all subcommands:
 - **`--verbose` / `-v`**: Enable verbose output (prints executed shell commands prefixed with their duration, e.g. `[ran in 678ms]`).
 - **`--kube-version`**: Target Kubernetes version (default: `1.34`, env: `TARGET_K8S_VERSION`).
 - **`--[no-]sops`**: Enable or disable SOPS decryption of secrets (default: enabled, env: `SOPS`).
+- **`--[no-]kubeconform-crds`**: Also validate third-party resources using the Datree CRDs catalog (default: enabled). Disable it to use only kubeconform's bundled schemas; this is equivalent to `--kubeconform-schema-location default`.
+- **`--kubeconform-schema-location`**: Kubeconform schema location (repeatable). When set, it overrides the built-in locations entirely, so pass `default` explicitly if you still want kubeconform's bundled schemas. For example:
+  ```bash
+  # Bundled schemas only (equivalent to --no-kubeconform-crds)
+  pnbapp template --kubeconform-schema-location default
+
+  # Bundled schemas plus a custom catalog
+  pnbapp template \
+    --kubeconform-schema-location default \
+    --kubeconform-schema-location 'https://example.com/schemas/{{.ResourceKind}}.json'
+  ```
+- **`--[no-]kubeconform-cache`**: Cache remotely downloaded kubeconform schemas on disk (default: enabled).
+- **`--kubeconform-cache-dir`**: Directory for the schema cache (default: `~/.cache/kubeconform`; created automatically when caching is enabled). Ignored with `--no-kubeconform-cache`.
 
 ## Commands
 
@@ -42,7 +55,7 @@ Performs a helm template on a pnbapp directory and outputs the templated Kuberne
 #### Command Flags:
 - **`--[no-]colour` / `--[no-]color`**: Enable or disable colorized output using Chroma. Override default terminal and pipe detection.
 - **`--debug`**: Enable debug output for the underlying helm template execution.
-- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML output with `kubeconform -strict -skip-missing-schemas` (default: enabled). When `--filter` is used, validation runs against the filtered output.
+- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML output with `kubeconform -strict -ignore-missing-schemas` (default: enabled). By default the bundled schemas and the Datree CRDs catalog are used; see the global `--[no-]kubeconform-crds`, `--kubeconform-schema-location`, and cache flags. When `--filter` is used, validation runs against the filtered output.
 - **`--filter`**: Render only a subset of generated manifests (see Manifest Filtering below). Filtering runs after the full helm template + post-renderer pipeline, so `extrasDir` manifests are filtered too; matching documents are emitted exactly as helm rendered them (key order, quoting, comments, and indentation are preserved).
 
 TODO: Add --recursive
@@ -132,7 +145,7 @@ Performs a helm template on a pnbapp directory in the current working tree and a
 #### Command Flags:
 - **`--base`**: Git ref/branch to compare against (default: `main`).
 - **`--image-tag`**: Docker image tag to inject (only used for pnbapp directories).
-- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled; applies to raw manifest files too).
+- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -ignore-missing-schemas` (default: enabled; applies to raw manifest files too). The global schema-location and cache flags apply here as well.
 - **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
 
 The output format of both `--diff-mode` options is documented in [Diff output format](#diff-output-format) under `pnbapp diff dir`.
@@ -146,7 +159,7 @@ Performs a helm template on two pnbapp directories and diffs the manifests. Each
 
 #### Command Flags:
 - **`--image-tag`**: Docker image tag to inject (only used for pnbapp directories).
-- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -skip-missing-schemas` (default: enabled; applies to raw manifest files too).
+- **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -ignore-missing-schemas` (default: enabled; applies to raw manifest files too). The global schema-location and cache flags apply here as well.
 - **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
 
 #### Diff output format
@@ -348,7 +361,7 @@ When `encryption.sops` is configured, any `kind: Secret` document in the gathere
 #### Command Flags:
 - **`--config`**: Path to the bundle config file (defaults to `<path>/.pnbapp-bundle.yaml`).
 - **`--image-tag`**: Docker image tag to inject when rendering pnbapps.
-- **`--[no-]kubeconform`**: Validate rendered YAML with `kubeconform` (default: enabled).
+- **`--[no-]kubeconform`**: Validate rendered YAML with `kubeconform` (default: enabled). The global schema-location and cache flags apply here as well.
 - **`--allow-unencrypted-secrets`**: Allow pushing a bundle that contains `kind: Secret` manifests while `encryption` is **not** configured. By default this is a hard error to avoid shipping plaintext secrets.
 
 The global **`--dryrun`** flag is supported: instead of pushing, it runs the full render + encrypt pipeline and writes a local `manifests-<tag>.tar.gz` (or untagged `manifests.tar.gz` if the repo is unreachable). Only the push itself is skipped, matching the bash reference.
