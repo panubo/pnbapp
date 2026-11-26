@@ -35,6 +35,9 @@ func TestTemplateCmdHelp(t *testing.T) {
 		"--filter kind=deployment,label:tier=backend",
 		"--filter kind=deployment --filter kind=service",
 		"| kubectl apply -f -",
+		"--no-create-namespace",
+		"pnbapp install has its own",
+		"independent --[no-]create-namespace flag",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help text missing %q", want)
@@ -499,6 +502,158 @@ createNamespace: false
 		if strings.Contains(argStr, unexpected) {
 			t.Errorf("unexpected %q in helm arguments, got %q", unexpected, argStr)
 		}
+	}
+}
+
+// TestTemplateCmdRun_CreateNamespaceFlagOverride verifies the tri-state
+// --[no-]create-namespace flag: unset defers to config.yaml, an explicit value
+// overrides it in both directions.
+func TestTemplateCmdRun_CreateNamespaceFlagOverride(t *testing.T) {
+	tests := []struct {
+		name       string
+		config     string
+		flag       *bool
+		wantCreate bool
+	}{
+		{
+			name:       "config default on, --no-create-namespace disables",
+			config:     "chart: my-yaml-chart\nrepoURL: https://example.com/charts\n",
+			flag:       boolPtr(false),
+			wantCreate: false,
+		},
+		{
+			name:       "config true, --no-create-namespace disables",
+			config:     "chart: my-yaml-chart\nrepoURL: https://example.com/charts\ncreateNamespace: true\n",
+			flag:       boolPtr(false),
+			wantCreate: false,
+		},
+		{
+			name:       "config false, --create-namespace enables",
+			config:     "chart: my-yaml-chart\nrepoURL: https://example.com/charts\ncreateNamespace: false\n",
+			flag:       boolPtr(true),
+			wantCreate: true,
+		},
+		{
+			name:       "no flag defers to config default on",
+			config:     "chart: my-yaml-chart\nrepoURL: https://example.com/charts\n",
+			flag:       nil,
+			wantCreate: true,
+		},
+		{
+			name:       "no flag defers to config false",
+			config:     "chart: my-yaml-chart\nrepoURL: https://example.com/charts\ncreateNamespace: false\n",
+			flag:       nil,
+			wantCreate: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, dir := newTemplateEnv(t, tt.config)
+			helmTemplateStream(r, podManifest)
+
+			var stdoutBuf bytes.Buffer
+			cmd := &TemplateCmd{Path: dir, CreateNamespace: tt.flag}
+			if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			helmCall, _ := r.CallMatching("helm", "template")
+			argStr := strings.Join(helmCall.Args, " ")
+			if got := strings.Contains(argStr, "--namespace-create"); got != tt.wantCreate {
+				t.Errorf(
+					"namespace-create presence = %v, want %v; args: %q",
+					got,
+					tt.wantCreate,
+					argStr,
+				)
+			}
+			if tt.wantCreate &&
+				!strings.Contains(argStr, "--post-renderer-args --namespace=test-app") {
+				t.Errorf("expected resolved namespace in args, got %q", argStr)
+			}
+			if !tt.wantCreate && strings.Contains(argStr, "--post-renderer-args --namespace=") {
+				t.Errorf("unexpected namespace post-renderer arg, got %q", argStr)
+			}
+		})
+	}
+}
+
+// TestTemplateCmdRun_CreateNamespaceFlagOverrideLegacy verifies that the flag
+// also overrides a legacy config.sh NAMESPACE_CREATE.
+func TestTemplateCmdRun_CreateNamespaceFlagOverrideLegacy(t *testing.T) {
+	r, dir := newTemplateEnv(t, "")
+	if err := os.WriteFile(
+		filepath.Join(dir, "config.sh"),
+		[]byte(`
+NAMESPACE="legacy-ns"
+CHART_NAME="legacy-chart"
+NAMESPACE_CREATE="true"
+`), 0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	helmTemplateStream(r, podManifest)
+
+	var stdoutBuf bytes.Buffer
+	cmd := &TemplateCmd{Path: dir, CreateNamespace: boolPtr(false)}
+	if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	helmCall, _ := r.CallMatching("helm", "template")
+	argStr := strings.Join(helmCall.Args, " ")
+	if !strings.Contains(argStr, "--post-renderer-args --namespace=legacy-ns") {
+		t.Errorf("expected legacy namespace in post-renderer args, got %q", argStr)
+	}
+	if strings.Contains(argStr, "--namespace-create") {
+		t.Errorf("expected NAMESPACE_CREATE to be overridden, got %q", argStr)
+	}
+}
+
+// TestTemplateCmdCreateNamespaceKongTristate guards the tri-state contract of
+// the flag: it must never gain a kong `default` tag, otherwise an unset flag
+// becomes indistinguishable from an explicit --create-namespace and would
+// silently override `createNamespace: false` in config.yaml.
+func TestTemplateCmdCreateNamespaceKongTristate(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want *bool
+	}{
+		{name: "unset defers to config", args: []string{"template"}, want: nil},
+		{
+			name: "explicit on",
+			args: []string{"template", "--create-namespace"},
+			want: boolPtr(true),
+		},
+		{
+			name: "explicit off",
+			args: []string{"template", "--no-create-namespace"},
+			want: boolPtr(false),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var cli CLI
+			parser, err := kong.New(&cli, kong.Name("pnbapp"), kong.UsageOnError())
+			if err != nil {
+				t.Fatalf("failed to create kong parser: %v", err)
+			}
+			if _, err := parser.Parse(tt.args); err != nil {
+				t.Fatalf("failed to parse %v: %v", tt.args, err)
+			}
+			got := cli.Template.CreateNamespace
+			switch {
+			case tt.want == nil && got != nil:
+				t.Errorf("expected nil (defer to config), got %v", *got)
+			case tt.want != nil && got == nil:
+				t.Errorf("expected %v, got nil", *tt.want)
+			case tt.want != nil && *got != *tt.want:
+				t.Errorf("expected %v, got %v", *tt.want, *got)
+			}
+		})
 	}
 }
 
