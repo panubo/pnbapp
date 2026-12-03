@@ -27,18 +27,24 @@ type Globals struct {
 }
 
 // CLI represents the command-line interface.
+//
+// Subcommands are listed in the order they appear in `pnbapp --help`:
+// non-legacy commands first, then legacy commands, each group sorted
+// alphabetically. Subcommands retained only as legacy transition helpers must
+// prefix their cmd help tag with "(LEGACY) " so they are obvious in the list.
 type CLI struct {
 	Globals
 
-	Template     TemplateCmd               `cmd:"" help:"Performs a helm template on a pnbapp directory and outputs the templated Kubernetes manifests."`
-	Install      InstallCmd                `cmd:"" help:"Performs a helm upgrade --install on a pnbapp directory."`
-	Validate     ValidateCmd               `cmd:"" help:"Validates a pnbapp config.yaml."`
-	Schema       SchemaCmd                 `cmd:"" help:"Prints the JSON Schema of the pnbapp config.yaml."`
-	Version      VersionCmd                `cmd:"" help:"Print version information."`
-	Completion   kongcompletion.Completion `cmd:"" help:"Outputs shell code for initialising tab completions"                                            name:"completion"`
-	PostRenderer PostRendererCmd           `cmd:"" help:"Internal post-renderer command utilized by helm."                                               name:"_post_renderer" hidden:""`
-	Diff         DiffCmd                   `cmd:"" help:"Compares templated outputs."`
-	Migrate      MigrateCmd                `cmd:"" help:"Migrates a legacy config.sh to a modern config.yaml."`
-	Update       UpdateCmd                 `cmd:"" help:"Updates a pnbapp's config.yaml and values-base.yaml from a reference source."`
 	Bundle       BundleCmd                 `cmd:"" help:"Bundles pnbapps into an OCI artifact and manages pulling and applying them."`
+	Completion   kongcompletion.Completion `cmd:"" help:"Outputs shell code for initialising tab completions"                                            name:"completion"`
+	Diff         DiffCmd                   `cmd:"" help:"Compares templated outputs."`
+	Schema       SchemaCmd                 `cmd:"" help:"Prints the JSON Schema of the pnbapp config.yaml."`
+	Template     TemplateCmd               `cmd:"" help:"Performs a helm template on a pnbapp directory and outputs the templated Kubernetes manifests."`
+	Update       UpdateCmd                 `cmd:"" help:"Updates a pnbapp's config.yaml and values-base.yaml from a reference source."`
+	Validate     ValidateCmd               `cmd:"" help:"Validates a pnbapp config.yaml."`
+	Version      VersionCmd                `cmd:"" help:"Print version information."`
+	PostRenderer PostRendererCmd           `cmd:"" help:"Internal post-renderer command utilized by helm."                                               name:"_post_renderer" hidden:""`
+
+	Install InstallCmd `cmd:"" help:"(LEGACY) Performs a helm upgrade --install on a pnbapp directory."`
+	Migrate MigrateCmd `cmd:"" help:"(LEGACY) Migrates a legacy config.sh to a modern config.yaml."`
 }

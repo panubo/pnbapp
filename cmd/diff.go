@@ -16,8 +16,8 @@ import (
 
 // DiffCmd holds the comparison commands.
 type DiffCmd struct {
-	Git DiffGitCmd `cmd:"" help:"Performs a diff compared to a specified git branch." name:"git"`
 	Dir DiffDirCmd `cmd:"" help:"Performs a diff compared to another directory."      name:"dir"`
+	Git DiffGitCmd `cmd:"" help:"Performs a diff compared to a specified git branch." name:"git"`
 }
 
 // Help provides the long-form manual displayed on "pnbapp diff --help".
@@ -33,9 +33,9 @@ func (c *DiffCmd) Help() string {
   manifests in the same way as helm charts/releases.
 
 Subcommands:
+  dir   Diff two pnbapp directories (or manifest files) against each other.
   git   Diff the app in the current working tree against another git ref
         (default: main). Uses a temporary git worktree for the base ref.
-  dir   Diff two pnbapp directories (or manifest files) against each other.
 
 Prerequisites:
   - helm v3 and the 'secrets' plugin on PATH when a source is a pnbapp

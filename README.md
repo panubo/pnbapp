@@ -35,7 +35,7 @@ These options are supported across all subcommands:
 
 ## Commands
 
-**Note:** Commands tagged as "LEGACY" are expected to be removed in a future version. They are intended to support old functionality until systems are fully migrated
+**Note:** Commands tagged as "LEGACY" are expected to be removed in a future version. They are intended to support old functionality until systems are fully migrated. Legacy commands also have a `(LEGACY)` prefix in their short description, so they are clearly marked in `pnbapp --help`. The command list shows non-legacy commands first in alphabetical order, followed by legacy commands at the bottom.
 
 ### `pnbapp template`
 
@@ -221,7 +221,7 @@ If the two rendered outputs are identical, nothing is printed.
 
 **`--diff-mode diff`** shells out to `diff -u --color` on the two full rendered outputs, so you get a plain unified diff of the entire manifest files (with hunk headers) instead of per-resource sections.
 
-### `pnbapp install`
+### `pnbapp install` (LEGACY)
 
 Performs a `helm upgrade --install` on a pnbapp directory (supporting both legacy and modern config formats).
 
