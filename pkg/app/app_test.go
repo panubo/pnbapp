@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -183,6 +185,64 @@ x-another: 42
 	if cfg.Extensions["x-another"] != 42 {
 		t.Errorf("expected Extensions['x-another'] to be 42, got %v", cfg.Extensions["x-another"])
 	}
+}
+
+func TestValidateYAMLFile(t *testing.T) {
+	t.Run("valid single document", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "values.yaml")
+		if err := os.WriteFile(
+			path,
+			[]byte("replicas: 2\nimage:\n  tag: dev\n"),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateYAMLFile(path); err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("valid multiple documents", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "extras.yaml")
+		if err := os.WriteFile(
+			path,
+			[]byte("kind: ConfigMap\n---\nkind: Secret\n"),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateYAMLFile(path); err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("empty file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "empty.yaml")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateYAMLFile(path); err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("invalid YAML", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "broken.yaml")
+		if err := os.WriteFile(path, []byte("key: [unclosed\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := ValidateYAMLFile(path)
+		if err == nil || !strings.Contains(err.Error(), "invalid YAML") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("missing file", func(t *testing.T) {
+		err := ValidateYAMLFile(filepath.Join(t.TempDir(), "missing.yaml"))
+		if err == nil || !strings.Contains(err.Error(), "failed to open YAML file") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
 }
 
 func TestCreateNamespaceEnabled(t *testing.T) {

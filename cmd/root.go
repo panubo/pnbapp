@@ -41,7 +41,7 @@ type CLI struct {
 	Schema       SchemaCmd                 `cmd:"" help:"Prints the JSON Schema of the pnbapp config.yaml."`
 	Template     TemplateCmd               `cmd:"" help:"Performs a helm template on a pnbapp directory and outputs the templated Kubernetes manifests."`
 	Update       UpdateCmd                 `cmd:"" help:"Updates a pnbapp's config.yaml and values-base.yaml from a reference source."`
-	Validate     ValidateCmd               `cmd:"" help:"Validates a pnbapp config.yaml."`
+	Validate     ValidateCmd               `cmd:"" help:"Validates a pnbapp config.yaml, chart reference, and YAML files."`
 	Version      VersionCmd                `cmd:"" help:"Print version information."`
 	PostRenderer PostRendererCmd           `cmd:"" help:"Internal post-renderer command utilized by helm."                                               name:"_post_renderer" hidden:""`
 
