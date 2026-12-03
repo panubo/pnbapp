@@ -90,9 +90,39 @@ Examples:
 type BundlePushCmd struct {
 	Path                    string `arg:"" help:"Path to the directory containing .pnbapp-bundle.yaml and the pnbapps to bundle."`
 	ConfigPath              string `       help:"Path to the bundle config file (defaults to <path>/.pnbapp-bundle.yaml)."        name:"config"`
-	ImageTag                string `       help:"Docker image tag to inject when rendering pnbapps."                              name:"image-tag"`
 	Kubeconform             bool   `       help:"Validate rendered YAML with kubeconform."                                        name:"kubeconform"               default:"true" negatable:""`
 	AllowUnencryptedSecrets bool   `       help:"Allow pushing a bundle containing secrets without encryption."                   name:"allow-unencrypted-secrets"`
+}
+
+// Help provides the long-form manual displayed on "pnbapp bundle push --help".
+func (c *BundlePushCmd) Help() string {
+	return `Description:
+  Bundles the pnbapps and raw manifests under <path> into an OCI artifact
+  and pushes it to the repo in .pnbapp-bundle.yaml. Each first-level
+  subdirectory containing a config.yaml or config.sh is rendered through
+  the template pipeline (SOPS values, extrasDir, namespace injection, and
+  kubeconform validation); each first-level *.yaml/*.yml file is copied
+  verbatim. When encryption.sops is configured, kind: Secret documents are
+  encrypted with SOPS.
+
+  Bundles use auto-incrementing integer tags: the highest existing integer
+  tag is found and incremented by one. With --dryrun the full render and
+  encryption pipeline runs and a local manifests-<tag>.tar.gz is written
+  instead of pushing.
+
+Prerequisites:
+  - oras on PATH to access the OCI repo
+  - helm v3 and the 'secrets' plugin for the template pipeline (Helm v4 is
+    not supported)
+  - kubeconform on PATH when --kubeconform is enabled (default: enabled)
+  - sops on PATH when encryption is configured
+
+Examples:
+  # Bundle and push the apps under ./bundle-src
+  pnbapp bundle push ./bundle-src
+
+  # Render, encrypt, and write a local tarball without pushing
+  pnbapp bundle push ./bundle-src --dryrun`
 }
 
 // BundlePullCmd implements the "bundle pull" subcommand.
@@ -100,6 +130,30 @@ type BundlePullCmd struct {
 	ConfigPath  string `help:"Path to the bundle config file (defaults to ./.pnbapp-bundle.yaml)."             name:"config"`
 	Dest        string `help:"Destination directory for the bundle manifests (overrides config pull.destDir)." name:"dest"`
 	VersionFile string `help:"File to write the pulled bundle version to (overrides config pull.versionFile)." name:"version-file"`
+}
+
+// Help provides the long-form manual displayed on "pnbapp bundle pull --help".
+func (c *BundlePullCmd) Help() string {
+	return `Description:
+  Pulls the latest bundle (the highest integer tag) from the configured OCI
+  repo, decrypts any encrypted Secret documents, writes the tag to the
+  version file, and copies the manifests into the destination directory.
+  Files present in the previously applied bundle but absent from the new one
+  are truncated to zero bytes, and the applied file list is recorded in
+  <dest>/pnbapp-bundle-list.txt.
+
+Prerequisites:
+  - oras on PATH to access the OCI repo
+  - sops on PATH when the bundle is encrypted
+  - a destination directory and version file, from the config or --dest and
+    --version-file
+
+Examples:
+  # Pull and apply the latest bundle
+  pnbapp bundle pull
+
+  # Apply to a custom destination and version file
+  pnbapp bundle pull --dest /opt/pnbapps/bundle --version-file /opt/pnbapps/bundle-version.txt`
 }
 
 // BundleWatchCmd implements the "bundle watch" subcommand.
@@ -110,10 +164,51 @@ type BundleWatchCmd struct {
 	Interval    string `help:"Poll interval (overrides config pull.watchInterval, default 60s)."               name:"interval"`
 }
 
+// Help provides the long-form manual displayed on "pnbapp bundle watch --help".
+func (c *BundleWatchCmd) Help() string {
+	return `Description:
+  Polls the configured OCI repo and pulls whenever a newer integer tag
+  appears. At startup it pulls once unless the version file already records
+  the latest published tag, so restarting on an already-current appliance
+  keeps the current manifests. Pull failures are logged and retried on the
+  next interval.
+
+Prerequisites:
+  - oras on PATH to access the OCI repo
+  - sops on PATH when the bundle is encrypted
+  - a destination directory and version file, from the config or --dest and
+    --version-file
+
+Examples:
+  # Watch the repo, polling every 60s (default)
+  pnbapp bundle watch
+
+  # Poll every 30 seconds
+  pnbapp bundle watch --interval 30s`
+}
+
 // BundleInfoCmd implements the "bundle info" subcommand.
 type BundleInfoCmd struct {
 	ConfigPath string `help:"Path to the bundle config file (defaults to <path>/.pnbapp-bundle.yaml)." name:"config"`
 	Path       string `help:"Path used to locate the bundle config file."                                            arg:"" optional:"" default:"."`
+}
+
+// Help provides the long-form manual displayed on "pnbapp bundle info --help".
+func (c *BundleInfoCmd) Help() string {
+	return `Description:
+  Prints the bundle config file path, repo, latest remote tag, current
+  version recorded in the version file, destination directory, and whether
+  encryption is configured. Missing paths are reported as warnings on stderr.
+
+Prerequisites:
+  - oras on PATH to resolve the latest remote tag
+
+Examples:
+  # Show status for the config in the current directory
+  pnbapp bundle info
+
+  # Show status for a bundle source directory
+  pnbapp bundle info ./bundle-src`
 }
 
 // defaultBundleConfigPath resolves the bundle config file location. An
@@ -196,14 +291,12 @@ func resolvePullSettings(
 // sides. Non-verbose stderr is discarded to keep progress output clean.
 func newAppRenderer(
 	g *Globals,
-	imageTag string,
 	kubeconform bool,
 ) bundle.Renderer {
 	return func(appDir string) ([]byte, error) {
 		var outBuf bytes.Buffer
 		cmd := &TemplateCmd{
 			Path:        appDir,
-			ImageTag:    imageTag,
 			Kubeconform: kubeconform,
 		}
 		// NOTE: DryRun is deliberately NOT propagated to the renderer. A
@@ -278,7 +371,7 @@ func (c *BundlePushCmd) Run(g *Globals) error {
 
 	scratch, paths, cleanup, err := bundle.Gather(
 		c.Path,
-		newAppRenderer(g, c.ImageTag, c.Kubeconform),
+		newAppRenderer(g, c.Kubeconform),
 		logf,
 	)
 	if err != nil {

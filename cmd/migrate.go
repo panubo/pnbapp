@@ -39,14 +39,18 @@ Prerequisites:
   - a config.sh file in the target directory
   - helm on PATH for automatic repoURL discovery (best effort: a warning is
     emitted and migration continues if 'helm repo list' fails)
-  - sops on PATH when the legacy config.sh or extras are SOPS-encrypted
 
 Examples:
   # Migrate the legacy config.sh in the current directory
   pnbapp migrate
 
   # Migrate a specific app directory
-  pnbapp migrate examples/legacy-app`
+  pnbapp migrate examples/legacy-app
+
+Next steps:
+  Validate the generated config with 'pnbapp validate <path>', then verify
+  the migrated config renders like the legacy one on the base branch with
+  'pnbapp diff git <path>'.`
 }
 
 // Run executes the legacy to modern configuration migration.

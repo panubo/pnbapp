@@ -35,11 +35,11 @@ var ErrImageTagRequired = errors.New("--image-tag is required")
 // TemplateCmd implements the template subcommand.
 type TemplateCmd struct {
 	Path        string `arg:"" optional:"" default:"."    help:"Path to the pnbapp directory containing config.yaml or config.sh."`
-	ImageTag    string `                                  help:"Legacy: Docker image tag to inject, only applied when the config sets x-image-tag-path (legacy IMAGE_TAG_PATH) and only useful when deploying via pnbapp install rather than ArgoCD." name:"image-tag"`
-	Colour      *bool  `                                  help:"Enable or disable colorized output."                                                                                                                                                                     negatable:""`
-	Color       *bool  `                                  help:"Enable or disable colorized output (alias)."                                                                                                                                                             negatable:""`
-	Debug       bool   `                                  help:"Enable debug output for helm template."                                                                                                                                               name:"debug"`
-	Kubeconform bool   `                   default:"true" help:"Validate YAML output with kubeconform."                                                                                                                                               name:"kubeconform" negatable:""`
+	ImageTag    string `                                  help:"Docker image tag to inject. Requires x-image-tag-path (or legacy IMAGE_TAG_PATH) in the config; use it with pnbapp install, while ArgoCD manages image tags itself." name:"image-tag"`
+	Colour      *bool  `                                  help:"Enable or disable colorized output."                                                                                                                                                    negatable:""`
+	Color       *bool  `                                  help:"Enable or disable colorized output (alias)."                                                                                                                                            negatable:""`
+	Debug       bool   `                                  help:"Enable debug output for helm template."                                                                                                                              name:"debug"`
+	Kubeconform bool   `                   default:"true" help:"Validate YAML output with kubeconform."                                                                                                                              name:"kubeconform" negatable:""`
 	// CreateNamespace is a tri-state override of config.yaml: nil defers to the
 	// config, --create-namespace forces creation on, --no-create-namespace forces
 	// it off. NOTE: never set a `default` on this pointer field! It is a *bool
@@ -49,7 +49,7 @@ type TemplateCmd struct {
 	CreateNamespace *bool    `help:"Force namespace creation on or off, overriding createNamespace in config.yaml. Default: defer to config.yaml (which defaults to true)."                                                                          name:"create-namespace" negatable:""`
 	SopsRequired    bool     `                                                                                                                                                                                                                                                            kong:"-"`
 	Filter          []string `help:"Filter rendered manifests (repeatable: comma-separated constraints within one flag are AND, multiple flags are OR). Constraints: kind=<value>, name=<value>, label:<key>[=<value>], annotation:<key>[=<value>]." name:"filter"                                 sep:"none"`
-	Rest            []string `help:"Chart path when using 'chart' mode. Do not use in pnbapp mode. Additional arguments after the chart path must follow the -- separator."                                                                          name:"args"                                              arg:"" optional:""`
+	Rest            []string `help:"Chart path for 'chart' mode; any further arguments must follow the -- separator."                                                                                                                                name:"args"                                              arg:"" optional:""`
 }
 
 // Help provides the long-form manual displayed on "pnbapp template --help".
@@ -62,22 +62,20 @@ func (c *TemplateCmd) Help() string {
   with kubeconform, SOPS-encrypted values can be decrypted, and a filtered
   subset of the manifests can be rendered with --filter.
 
-  Note on --image-tag: this is a legacy option. It is only applied when the
-  config sets x-image-tag-path (IMAGE_TAG_PATH in a legacy config.sh) and is
-  only useful when deploying with pnbapp install rather than ArgoCD, which
-  manages image tags itself. When that path is configured, --image-tag is
-  required.
+  Note on --image-tag: this legacy option injects a Docker image tag at the
+  path configured by x-image-tag-path (IMAGE_TAG_PATH in a legacy config.sh).
+  Use it together with pnbapp install; ArgoCD manages image tags itself. The
+  flag is required when x-image-tag-path is configured.
 
   Note on --[no-]create-namespace: namespace creation is controlled by the
   config.yaml createNamespace key (absent or true enables it, matching the
   ArgoCD CreateNamespace=true sync option default). --no-create-namespace
   suppresses the generated Namespace object without editing config.yaml, and
   --create-namespace forces it on. When neither is given, the config decides.
-  This flag only affects pnbapp template; pnbapp install has its own
-  independent --[no-]create-namespace flag (default: enabled).
+  For pnbapp install, use install's own --[no-]create-namespace flag.
 
 Prerequisites:
-  - helm v3 on PATH (validated at start)
+  - helm v3 on PATH (validated at start; Helm v4 is not supported)
   - helm 'secrets' plugin (validated at start)
   - kubeconform on PATH when --kubeconform is enabled (default: enabled)
   - sops on PATH when --sops is enabled and the values are encrypted

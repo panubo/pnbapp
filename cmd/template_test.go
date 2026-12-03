@@ -29,15 +29,15 @@ func TestTemplateCmdHelp(t *testing.T) {
 		"kubeconform",
 		"sops",
 		"x-image-tag-path",
-		"pnbapp install rather than ArgoCD",
+		"Use it together with pnbapp install",
 		"Examples:",
 		"pnbapp template",
 		"--filter kind=deployment,label:tier=backend",
 		"--filter kind=deployment --filter kind=service",
 		"| kubectl apply -f -",
 		"--no-create-namespace",
-		"pnbapp install has its own",
-		"independent --[no-]create-namespace flag",
+		"For pnbapp install, use install's own",
+		"--[no-]create-namespace flag",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help text missing %q", want)

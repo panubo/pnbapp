@@ -83,6 +83,8 @@ func TestUpdateCmdHelp(t *testing.T) {
 		"Recursively",
 		"values-base.yaml",
 		"pnbapp update",
+		"Next steps:",
+		"pnbapp diff git",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help text missing %q", want)

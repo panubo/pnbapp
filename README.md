@@ -1,6 +1,6 @@
 # Panubo Application
 
-CLI tool for managing Kubernetes applications with Helm and ArgoCD.
+CLI tool for managing Kubernetes applications with Helm v3 and ArgoCD.
 
 ### System Dependencies
 - **Helm v3** (Required)
@@ -8,9 +8,9 @@ CLI tool for managing Kubernetes applications with Helm and ArgoCD.
 - **SOPS** (Optional, required if decrypting raw secrets inside `extras/` using `x-sops-extras: true` and `--sops`)
 - **oras** (Optional, required by the `bundle` subcommands to push/pull OCI artifacts and list repository tags)
 
-**IMPORTANT:** Only Helm v3 is supported. Additional work will be required to support post render hooks under Helm v4.
+**IMPORTANT:** Only Helm v3 is supported. **Helm v4 is NOT supported.**
 
-The `oras` dependency is only needed for the `bundle` subcommands; it is validated lazily at command start with clear error messages.
+Install `oras` to use the `bundle` subcommands; it is validated lazily at command start with clear error messages.
 
 ## Global Flags
 
@@ -31,11 +31,29 @@ These options are supported across all subcommands:
     --kubeconform-schema-location 'https://example.com/schemas/{{.ResourceKind}}.json'
   ```
 - **`--[no-]kubeconform-cache`**: Cache remotely downloaded kubeconform schemas on disk (default: enabled).
-- **`--kubeconform-cache-dir`**: Directory for the schema cache (default: `~/.cache/kubeconform`; created automatically when caching is enabled). Ignored with `--no-kubeconform-cache`.
+- **`--kubeconform-cache-dir`**: Directory for the schema cache (default: `~/.cache/kubeconform`; created automatically when caching is enabled). Used when schema caching is enabled.
 
 ## Commands
 
-**Note:** Commands tagged as "LEGACY" are expected to be removed in a future version. They are intended to support old functionality until systems are fully migrated. Legacy commands also have a `(LEGACY)` prefix in their short description, so they are clearly marked in `pnbapp --help`. The command list shows non-legacy commands first in alphabetical order, followed by legacy commands at the bottom.
+**Note:** Commands tagged as "LEGACY" support older configurations during migration and have a `(LEGACY)` prefix in their short description, so they are clearly marked in `pnbapp --help`. See [Bundle Commands](#bundle-commands) and [Legacy Commands](#legacy-commands) for those groups.
+
+| Command | Description |
+| --- | --- |
+| [`pnbapp template`](#pnbapp-template) | Performs a helm template on a pnbapp directory and outputs the templated Kubernetes manifests. |
+| [`pnbapp diff git`](#pnbapp-diff-git) | Compares a pnbapp directory or raw manifest file against a git ref. |
+| [`pnbapp diff dir`](#pnbapp-diff-dir) | Compares two pnbapp directories or raw manifest files. |
+| [`pnbapp validate`](#pnbapp-validate) | Validates a pnbapp config.yaml. |
+| [`pnbapp update`](#pnbapp-update) | Updates a pnbapp's config.yaml and values-base.yaml from a reference source. |
+| [`pnbapp schema`](#pnbapp-schema) | Prints the JSON Schema of the pnbapp config.yaml. |
+| [`pnbapp version`](#pnbapp-version) | Prints version information. |
+| [`pnbapp completion`](#pnbapp-completion) | Outputs shell code for initialising tab completions. |
+| [`pnbapp bundle`](#pnbapp-bundle) | Bundles pnbapps into an OCI artifact and manages pulling and applying them. |
+| [`pnbapp bundle push`](#pnbapp-bundle-push) | Bundles a directory of pnbapps and pushes it to the configured OCI repo. |
+| [`pnbapp bundle pull`](#pnbapp-bundle-pull) | Pulls the latest bundle from the configured OCI repo and applies it. |
+| [`pnbapp bundle watch`](#pnbapp-bundle-watch) | Pulls in a loop, watching the repo for new bundle versions. |
+| [`pnbapp bundle info`](#pnbapp-bundle-info) | Shows bundle config and current version information. |
+| [`pnbapp install`](#pnbapp-install-legacy) | (LEGACY) Performs a helm upgrade --install on a pnbapp directory. |
+| [`pnbapp migrate`](#pnbapp-migrate-legacy) | (LEGACY) Migrates a legacy config.sh to a modern config.yaml. |
 
 ### `pnbapp template`
 
@@ -56,11 +74,8 @@ Performs a helm template on a pnbapp directory and outputs the templated Kuberne
 - **`--[no-]colour` / `--[no-]color`**: Enable or disable colorized output using Chroma. Override default terminal and pipe detection.
 - **`--debug`**: Enable debug output for the underlying helm template execution.
 - **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML output with `kubeconform -strict -ignore-missing-schemas` (default: enabled). By default the bundled schemas and the Datree CRDs catalog are used; see the global `--[no-]kubeconform-crds`, `--kubeconform-schema-location`, and cache flags. When `--filter` is used, validation runs against the filtered output.
-- **`--[no-]create-namespace`**: Force namespace creation on (`--create-namespace`) or off (`--no-create-namespace`), overriding the `createNamespace` config key for this run. When neither is given, the config key decides (absent or `true` ⇒ enabled). The generated `Namespace` object cannot be excluded with `--filter` (filter constraints have no negation), so this is the way to drop it. Not supported in `template chart` mode. Note that `pnbapp install` has a separate `--[no-]create-namespace` flag that is **not** driven by the config key.
+- **`--[no-]create-namespace`**: Force namespace creation on (`--create-namespace`) or off (`--no-create-namespace`), overriding the `createNamespace` config key for this run. When neither is given, the config key decides (absent or `true` ⇒ enabled). Use `--no-create-namespace` to drop the generated `Namespace` object for a single run. For `pnbapp install`, use install's own `--[no-]create-namespace` flag.
 - **`--filter`**: Render only a subset of generated manifests (see Manifest Filtering below). Filtering runs after the full helm template + post-renderer pipeline, so `extrasDir` manifests are filtered too; matching documents are emitted exactly as helm rendered them (key order, quoting, comments, and indentation are preserved).
-
-TODO: Add --recursive
-TODO: Add --output-dir
 
 #### Manifest Filtering (Conjunctive Normal Form AND/OR)
 
@@ -145,21 +160,18 @@ Performs a helm template on a pnbapp directory in the current working tree and a
 
 #### Command Flags:
 - **`--base`**: Git ref/branch to compare against (default: `main`).
-- **`--image-tag`**: Docker image tag to inject (only used for pnbapp directories).
+- **`--image-tag`**: Docker image tag to inject when rendering a pnbapp directory.
 - **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -ignore-missing-schemas` (default: enabled; applies to raw manifest files too). The global schema-location and cache flags apply here as well.
 - **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
 
 The output format of both `--diff-mode` options is documented in [Diff output format](#diff-output-format) under `pnbapp diff dir`.
-TODO: consider adding a `--[no-]show-secrets` option to the diff commands
-TODO: consider how to mask secrets in non-helmdiff diff modes
-TODO: consider masking secrets in template output (without breaking the ability to pipe the template output directly to `kubectl apply -f -`)
 
 ### `pnbapp diff dir`
 
 Performs a helm template on two pnbapp directories and diffs the manifests. Each side may also be a **file** containing raw Kubernetes manifests, in which case its contents are diffed verbatim with no helm templating (directory vs file mixes are allowed).
 
 #### Command Flags:
-- **`--image-tag`**: Docker image tag to inject (only used for pnbapp directories).
+- **`--image-tag`**: Docker image tag to inject when rendering a pnbapp directory.
 - **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -ignore-missing-schemas` (default: enabled; applies to raw manifest files too). The global schema-location and cache flags apply here as well.
 - **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
 
@@ -221,18 +233,6 @@ If the two rendered outputs are identical, nothing is printed.
 
 **`--diff-mode diff`** shells out to `diff -u --color` on the two full rendered outputs, so you get a plain unified diff of the entire manifest files (with hunk headers) instead of per-resource sections.
 
-### `pnbapp install` (LEGACY)
-
-Performs a `helm upgrade --install` on a pnbapp directory (supporting both legacy and modern config formats).
-
-#### Command Flags:
-- **`--image-tag`**: Docker image tag to inject.
-- **`--[no-]create-namespace`**: Create the target namespace if it does not exist (default: enabled). Disabled during `--diff`. This flag is intentionally independent of the `createNamespace` config key: `install` always defaults to creating the namespace, while `template` derives its default from `config.yaml`. Use `--no-create-namespace` with either command to opt out for a single run.
-- **`--diff`**: Runs `helm diff upgrade --install` instead of applying the changes.
-- **`--reinstall`**: Looks up the currently installed image tag in-cluster using the configured `IMAGE_TAG_PATH` / `x-image-tag-path` and redeploys using that same tag.
-- **`--additional-args`**: Custom additional arguments to pass directly to `helm upgrade` (e.g., `--timeout 300s --no-hooks`). Ignored during `--diff`.
-- **`--[no-]server-check`**: Enable or disable target Kubernetes cluster name (`K8S_CONTEXT` / `x-k8s-server`) verification checks (default: enabled).
-
 ### `pnbapp validate`
 
 Validates a pnbapp directory. By default it performs three lightweight checks:
@@ -245,49 +245,6 @@ For full render-time validation, including a chart's `values.schema.json`, use `
 
 #### Command Flags:
 - **`--config-only`**: Only validate `config.yaml`; skip the chart existence check and YAML file checks. This is fast, offline, and requires no external binaries.
-
-### `pnbapp app` (NOT YET IMPLEMENTED)
-
-Commands that operate on the `config.yaml` of a pnbapp. Each subcommand takes the path to the target pnbapp directory:
-
-```bash
-pnbapp app autosync disable apps/mycluster/myapps/myapp
-```
-
-- **`autosync`**: Adds or removes `autosync: false` from the target pnbapp's `config.yaml`.
-
-### `pnbapp migrate` (LEGACY)
-
-Converts a legacy `config.sh` file into a modern, declarative `config.yaml` file within the same directory.
-
-#### Automated Migration Logic:
-1. **Chart Extraction**: Splits legacy `<repo>/<chart>` values, extracting the clean chart name. If `CHART_NAME` is empty or omitted, it automatically defaults the chart to the application directory name.
-2. **Auto-RepoURL Discovery**: Automatically runs `helm repo list` locally to resolve and map the `<repo>` prefix to its correct remote repository `repoURL` dynamically!
-3. **Transition Extensions**: Safely maps legacy environment settings to our standardized `x-` custom migration extension properties:
-   - `NAMESPACE_INJECT` $\rightarrow$ `x-inject-namespace`
-   - `CONTEXT` / `K8S_CONTEXT` $\rightarrow$ `x-k8s-server`
-   - `DOCKER_REGISTRY` $\rightarrow$ `x-docker-registry`
-   - `IMAGE_TAG_PATH` $\rightarrow$ `x-image-tag-path`
-   - `IMAGE_REPO_NAME` $\rightarrow$ `x-image-repo-name`
-4. **Extras & SOPS Analysis**: Inspects local paths: if an `extras/` directory exists, sets `extrasDir: true`. If any YAML files inside `extras/` are SOPS-encrypted, automatically appends `x-sops-extras: true` to preserve decryption during migration!
-
-#### Legacy to Modern Configuration Mapping:
-
-| Legacy `config.sh` Variable | Modern `config.yaml` Property | Notes & Automated Migration Logic |
-| :--- | :--- | :--- |
-| **`CHART_NAME`** | **`chart`** | **Required**. Splits `<repo>/<chart>` to extract the clean chart name. If empty, defaults to the directory name. |
-| **`CHART_REPO`** | **`repoURL`** | **Optional**. Used directly if specified; otherwise, automatically looked up locally via `helm repo list` using the `<repo>` prefix of `CHART_NAME`. |
-| **`CHART_VERSION`** | **`targetRevision`** | **Optional**. Transferred directly. |
-| **`NAMESPACE`** | **`destNamespace`** | **Optional**. Transferred directly. |
-| **`DEPLOYMENT_NAME`** | **`releaseName`** | **Optional**. Transferred directly. |
-| **`NAMESPACE_CREATE`** | **`createNamespace`** | **Optional**. `createNamespace` defaults to `true`, so `NAMESPACE_CREATE="true"` (or absent) is dropped during migration; only `NAMESPACE_CREATE="false"` is carried over as `createNamespace: false`. |
-| **`NAMESPACE_INJECT`** | **`x-inject-namespace`** | **Extension**. Mapped directly as a boolean flag. |
-| **`CONTEXT`** / **`K8S_CONTEXT`** | **`x-k8s-server`** | **Extension**. Transferred directly as a string. |
-| **`DOCKER_REGISTRY`** | **`x-docker-registry`** | **Extension**. Transferred directly as a string. |
-| **`IMAGE_TAG_PATH`** | **`x-image-tag-path`** | **Extension**. Transferred directly as a string. |
-| **`IMAGE_REPO_NAME`** | **`x-image-repo-name`** | **Extension**. Transferred directly as a string. |
-| *(Presence of `extras/`)* | **`extrasDir`** | **Automated**. Sets to `true` if an `extras/` directory exists. |
-| *(Presence of SOPS)* | **`x-sops-extras`** | **Automated**. Sets to `true` if `extrasDir` is true and any `.yaml` files inside `extras/` are SOPS-encrypted. |
 
 ### `pnbapp update`
 
@@ -323,7 +280,7 @@ A failed run exits non-zero.
 
 Two files are updated:
 - **`config.yaml`** — deep-merged with `<ref>/<x-pnb-ref>/config.yaml`; on any conflict the reference value takes priority. The merged result is validated (the same config checks as `pnbapp validate --config-only`) before it is written; if it fails validation nothing is written.
-- **`values-base.yaml`** — replaced with the reference copy when the reference app has one; if the reference app does not, the local copy is left untouched.
+- **`values-base.yaml`** — replaced with the reference copy when the reference app has one; otherwise the local copy is kept.
 
 Only files that actually differ are written; per-file outcomes (`updated`, `replaced`, `unchanged`, or `skipped (not in reference)` for `values-base.yaml`) appear in the per-app status line.
 
@@ -348,9 +305,34 @@ pnbapp update . --dryrun --ref ~/panubo/reference-kubernetes
 pnbapp update -r apps --ref git@github.com:panubo/reference-kubernetes.git
 ```
 
-### `pnbapp config` (NOT YET IMPLEMENTED)
+### `pnbapp schema`
 
-Modifies the local (per-user) configuration of pnbapp — tool-level settings that are separate from any pnbapp's `config.yaml`. For example, when `pnbapp update` is implemented it will need a reference source; that setting will live in this local config and be configured via `pnbapp config`.
+Prints the JSON Schema for a `config.yaml` to stdout. The schema permits custom `x-*` extension keys and is useful for editor and linter autocomplete and validation.
+
+```bash
+pnbapp schema
+pnbapp schema | jq .properties.chart
+pnbapp schema > config.schema.json
+```
+
+### `pnbapp version`
+
+Prints pnbapp build information: version, commit, build date, builder, and the Go runtime version.
+
+```bash
+pnbapp version
+```
+
+### `pnbapp completion`
+
+Outputs shell code for initialising tab completions. Pass a shell name, or omit it to detect the current login shell.
+
+```bash
+pnbapp completion bash
+pnbapp completion zsh
+```
+
+## Bundle Commands
 
 ### `pnbapp bundle`
 
@@ -360,7 +342,7 @@ The bundle subcommands additionally require **`oras`** on PATH (validated lazily
 
 **Tagging:** bundles are tagged with auto-incrementing **integer** tags. On push, the highest existing integer tag is found (ignoring non-integer tags such as `v1.0`/`latest`) and incremented by one. Non-integer tags in the repo are left alone.
 
-### `pnbapp bundle push <path>`
+### `pnbapp bundle push`
 
 Bundles the pnbapps and raw manifests under `<path>` into an OCI artifact and pushes it to the repo from `.pnbapp-bundle.yaml`.
 
@@ -370,7 +352,6 @@ When `encryption.sops` is configured, any `kind: Secret` document in the gathere
 
 #### Command Flags:
 - **`--config`**: Path to the bundle config file (defaults to `<path>/.pnbapp-bundle.yaml`).
-- **`--image-tag`**: Docker image tag to inject when rendering pnbapps.
 - **`--[no-]kubeconform`**: Validate rendered YAML with `kubeconform` (default: enabled). The global schema-location and cache flags apply here as well.
 - **`--allow-unencrypted-secrets`**: Allow pushing a bundle that contains `kind: Secret` manifests while `encryption` is **not** configured. By default this is a hard error to avoid shipping plaintext secrets.
 
@@ -397,19 +378,60 @@ Pulls once at startup unless the version file already records the latest publish
 - **`--version-file`**: File to write the pulled version to (overrides `pull.versionFile`).
 - **`--interval`**: Poll interval, e.g. `10s` (overrides `pull.watchInterval`, default `60s`).
 
-### `pnbapp bundle info [<path>]`
+### `pnbapp bundle info`
 
 Prints bundle status: the config file path, repo, latest remote tag, current version (from the version file), destination directory, and whether encryption is configured. Warnings for missing paths go to stderr. The **`--config`** flag selects the config file; `<path>` (default `.`) locates the default config file.
 
-### `pnbapp extract crds` (NOT YET IMPLEMENTED)
+## Legacy Commands
 
-Fetches and outputs an CRDs found in a Helm release.
+### `pnbapp install` (LEGACY)
+
+Performs a `helm upgrade --install` on a pnbapp directory (supporting both legacy and modern config formats).
+
+#### Command Flags:
+- **`--image-tag`**: Docker image tag to inject.
+- **`--[no-]create-namespace`**: Create the target namespace if it does not exist (default: enabled). Use `--no-create-namespace` to opt out for a single run. `pnbapp template` has its own `--[no-]create-namespace` flag driven by the `createNamespace` config key.
+- **`--diff`**: Runs `helm diff upgrade --install` instead of applying the changes.
+- **`--reinstall`**: Looks up the currently installed image tag in-cluster using the configured `IMAGE_TAG_PATH` / `x-image-tag-path` and redeploys using that same tag.
+- **`--additional-args`**: Custom additional arguments to pass directly to `helm upgrade` (e.g., `--timeout 300s --no-hooks`).
+- **`--[no-]server-check`**: Enable or disable target Kubernetes cluster name (`K8S_CONTEXT` / `x-k8s-server`) verification checks (default: enabled).
+
+### `pnbapp migrate` (LEGACY)
+
+Converts a legacy `config.sh` file into a modern, declarative `config.yaml` file within the same directory.
+
+#### Automated Migration Logic:
+1. **Chart Extraction**: Splits legacy `<repo>/<chart>` values, extracting the clean chart name. If `CHART_NAME` is empty or omitted, it automatically defaults the chart to the application directory name.
+2. **Auto-RepoURL Discovery**: Automatically runs `helm repo list` locally to resolve and map the `<repo>` prefix to its correct remote repository `repoURL` dynamically!
+3. **Transition Extensions**: Safely maps legacy environment settings to our standardized `x-` custom migration extension properties:
+   - `NAMESPACE_INJECT` $\rightarrow$ `x-inject-namespace`
+   - `CONTEXT` / `K8S_CONTEXT` $\rightarrow$ `x-k8s-server`
+   - `DOCKER_REGISTRY` $\rightarrow$ `x-docker-registry`
+   - `IMAGE_TAG_PATH` $\rightarrow$ `x-image-tag-path`
+   - `IMAGE_REPO_NAME` $\rightarrow$ `x-image-repo-name`
+4. **Extras & SOPS Analysis**: Inspects local paths: if an `extras/` directory exists, sets `extrasDir: true`. If any YAML files inside `extras/` are SOPS-encrypted, automatically appends `x-sops-extras: true` to preserve decryption during migration!
+
+#### Legacy to Modern Configuration Mapping:
+
+| Legacy `config.sh` Variable | Modern `config.yaml` Property | Notes & Automated Migration Logic |
+| :--- | :--- | :--- |
+| **`CHART_NAME`** | **`chart`** | **Required**. Splits `<repo>/<chart>` to extract the clean chart name. If empty, defaults to the directory name. |
+| **`CHART_REPO`** | **`repoURL`** | **Optional**. Used directly if specified; otherwise, automatically looked up locally via `helm repo list` using the `<repo>` prefix of `CHART_NAME`. |
+| **`CHART_VERSION`** | **`targetRevision`** | **Optional**. Transferred directly. |
+| **`NAMESPACE`** | **`destNamespace`** | **Optional**. Transferred directly. |
+| **`DEPLOYMENT_NAME`** | **`releaseName`** | **Optional**. Transferred directly. |
+| **`NAMESPACE_CREATE`** | **`createNamespace`** | **Optional**. `createNamespace` defaults to `true`, so `NAMESPACE_CREATE="true"` (or absent) is dropped during migration; only `NAMESPACE_CREATE="false"` is carried over as `createNamespace: false`. |
+| **`NAMESPACE_INJECT`** | **`x-inject-namespace`** | **Extension**. Mapped directly as a boolean flag. |
+| **`CONTEXT`** / **`K8S_CONTEXT`** | **`x-k8s-server`** | **Extension**. Transferred directly as a string. |
+| **`DOCKER_REGISTRY`** | **`x-docker-registry`** | **Extension**. Transferred directly as a string. |
+| **`IMAGE_TAG_PATH`** | **`x-image-tag-path`** | **Extension**. Transferred directly as a string. |
+| **`IMAGE_REPO_NAME`** | **`x-image-repo-name`** | **Extension**. Transferred directly as a string. |
+| *(Presence of `extras/`)* | **`extrasDir`** | **Automated**. Sets to `true` if an `extras/` directory exists. |
+| *(Presence of SOPS)* | **`x-sops-extras`** | **Automated**. Sets to `true` if `extrasDir` is true and any `.yaml` files inside `extras/` are SOPS-encrypted. |
 
 ## pnbapp config files
 
 Every pnbapp directory MUST have a config.yaml (or legacy format config.sh) in order to be used. Below is an example config file with all supported options.
-
-TODO: document that most items are related to ArgoCD install, any options that don't directly effect the ArgoCD install should be prefixed with x-
 
 ```yaml
 ---
@@ -510,9 +532,9 @@ additionalHelmOptions:
   # version: v3
 
 # Custom Transition/Migration Extensions
-# These are unmapped declarative properties prefixed with x- used specifically during the migration phase
-# to support older config configurations and will be deprecated in the future.
-x-sops-extras: true            # Optional. If set to true, enables SOPS decryption of raw manifests inside the extras/ folder during template operations (Not supported by ArgoCD).
+# These are unmapped declarative properties prefixed with x- used during the migration phase
+# to support older config configurations.
+x-sops-extras: true            # Optional. If set to true, enables SOPS decryption of raw manifests inside the extras/ folder during template operations.
 x-inject-namespace: true       # Optional. If set to true, unsets namespace-inject warning and triggers post-renderer namespace injection.
 x-k8s-server: "prod-cluster"   # Optional. Target Kubernetes context or server context.
 x-docker-registry: "ecr"       # Optional. Target Docker registry (typically "none", "ecr", or "gcr").
@@ -597,7 +619,7 @@ The following are the supported variables that can be in a config.sh
 ```bash
 ADDITIONAL_ARGS="" # Additional args to be passed to helm install|template
 CHART_NAME="" # The name of the chart to be installed eg panubo/staticsite
-CHART_REPO="" # The URL of the helm repo (NEVER ACTUALLY IMPLEMENTED)
+CHART_REPO="" # The URL of the helm repo (legacy; use repoURL in config.yaml)
 CHART_VERSION="" # The Helm chart version to install|template
 CONTEXT="" # The Kubernetes context to check before executing a helm install
 DEPLOYMENT_NAME="" # The Helm release name
@@ -636,5 +658,3 @@ Notes:
 - At least one of `kms_key` or `age_keys` is required when `encryption` is present.
 - We use the `encryption` top level key so the file doesn't look like an encrypted sops file (and so `sops.IsSopsFile` won't false-positive on it).
 - `pull.watchInterval` is a Go duration string (e.g. `10s`, `1m`).
-
-**Future improvement (not implemented):** a `tagPrefix` option (e.g. `dev-42`) to avoid integer-tag collisions when several bundles share a registry.

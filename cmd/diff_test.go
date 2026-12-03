@@ -27,7 +27,6 @@ func TestDiffCmdHelp(t *testing.T) {
 		"dir",
 		"Prerequisites:",
 		"helm v3",
-		"--dryrun is not supported",
 		"Examples:",
 		"pnbapp diff git",
 		"pnbapp diff git --no-sops",
@@ -39,6 +38,20 @@ func TestDiffCmdHelp(t *testing.T) {
 	}
 	if strings.Contains(help, "--diff-mode diff") {
 		t.Errorf("help should not include a --diff-mode diff example")
+	}
+	if strings.Contains(help, "--dryrun is not supported") {
+		t.Errorf("help should describe what the command does, not what it does not do")
+	}
+
+	for name, subHelp := range map[string]string{
+		"diff git": (&DiffGitCmd{}).Help(),
+		"diff dir": (&DiffDirCmd{}).Help(),
+	} {
+		for _, want := range []string{"Description:", "Prerequisites:", "Examples:"} {
+			if !strings.Contains(subHelp, want) {
+				t.Errorf("%s help text missing %q", name, want)
+			}
+		}
 	}
 }
 
