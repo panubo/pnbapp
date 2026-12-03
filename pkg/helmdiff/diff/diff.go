@@ -25,8 +25,11 @@ import (
 
 // Options are all the options to be passed to generate a diff
 type Options struct {
-	OutputFormat              string
-	OutputContext             int
+	OutputFormat  string
+	OutputContext int
+	// Compact controls compact helm-diff output. 0 keeps the full manifest,
+	// 1 prints context around changes, and 2 (or higher) is extra compact.
+	Compact                   int
 	StripTrailingCR           bool
 	ShowSecrets               bool
 	ShowSecretsDecoded        bool
@@ -86,7 +89,7 @@ func generateReport(
 	newOwnedReleases map[string]OwnershipDiff,
 	options *Options,
 ) (bool, *Report, error) {
-	report := Report{findRenames: options.FindRenames}
+	report := Report{findRenames: options.FindRenames, compact: options.Compact}
 	report.setupReportFormat(options.OutputFormat)
 	var possiblyRemoved []string
 
@@ -148,6 +151,7 @@ func doSuppress(report Report, suppressedOutputLineRegex []string) (Report, erro
 
 	filteredReport := Report{
 		findRenames: report.findRenames,
+		compact:     report.compact,
 	}
 	filteredReport.format = report.format
 	filteredReport.Entries = []ReportEntry{}
