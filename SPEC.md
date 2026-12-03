@@ -28,6 +28,13 @@ Added `pnbapp template chart PATH -- [HELM ARGS...]` for raw chart development.
 - No SOPS or post-renderer logic applied.
 See `cmd/template_chart.go` and `cmd/template.go`.
 
+#### Future improvements (NOT IMPLEMENTED — backlog)
+
+- Add a `--recursive` option.
+- Add an `--output-dir` option.
+- Consider masking secrets in template output without breaking the ability to pipe the
+  output directly to `kubectl apply -f -`.
+
 ### 2. `pnbapp bundle` (IMPLEMENTED — code is source of truth)
 
 Packages a directory of pnbapp directories (plus any raw first-level Kubernetes manifests)
@@ -66,7 +73,7 @@ pull:                            # optional; CLI flags override these
 #### CLI surface
 
 ```
-pnbapp bundle push <source-dir> [--image-tag TAG] [--no-kubeconform] [--allow-unencrypted-secrets]
+pnbapp bundle push <source-dir> [--no-kubeconform] [--allow-unencrypted-secrets]
 pnbapp bundle pull   [--config PATH] [--dest DIR] [--version-file PATH]
 pnbapp bundle watch  [--config PATH] [--dest DIR] [--version-file PATH] [--interval DUR]
 pnbapp bundle info   [--config PATH] [path]
@@ -82,7 +89,7 @@ pnbapp bundle info   [--config PATH] [path]
    - First-level `*.yaml`/`*.yml` files copied verbatim into `manifests/`.
    - Every first-level **subdirectory that contains a `config.yaml` or `config.sh`** is a pnbapp:
      rendered **in-process** by (other subdirs, e.g. a local `charts/`, are skipped)
-     instantiating `TemplateCmd{Path: subDir, ImageTag: ..., Kubeconform: ...}` and calling
+     instantiating `TemplateCmd{Path: subDir, Kubeconform: ...}` and calling
      `Run(&Globals{Sops, KubeVersion, Stdout: &buf, Stderr: &errBuf})` — the same pattern the
      `diff` subsystem uses (NOT self-invocation via the binary). Output captured to
      `manifests/<dirname>.yaml`. Kubeconform runs by default (fail fast before pushing);
@@ -244,3 +251,29 @@ Planned improvements, in rough order of interest:
 5. **Multiple update sources / update channels (TBD).** Consider supporting several named
    reference sources per host ("update channels") that a pnbapp can be pinned to. This may
    not be needed — revisit only if a real use case appears.
+
+### 6. `pnbapp extract crds` (NOT IMPLEMENTED — design placeholder)
+
+Fetch and output the CRDs found in a Helm release. The command name and exact output format
+are still to be defined; capture the use case before implementing.
+
+### 7. `pnbapp diff` improvements (NOT IMPLEMENTED — backlog)
+
+#### Secret handling
+
+- Consider adding a `--[no-]show-secrets` option to the diff commands.
+- Consider how to mask secrets in non-helm-diff diff modes.
+
+#### Compact helm-diff output
+
+- TODO: Support a compact option for helm-diff mode. Currently the whole manifest is
+  printed whenever a resource changes. A compact mode should print only the resource
+  identity (manifest type/API version, kind, and metadata) plus the unified diff with
+  3 lines of context, similar to `diff -u`. This is useful for embedding diffs in
+  GitHub PR comments.
+
+### 8. `config.yaml` documentation notes (TODO)
+
+- Document that most `config.yaml` items relate to the ArgoCD install.
+- Document that options which do not directly affect the ArgoCD install should be prefixed
+  with `x-`.

@@ -35,11 +35,9 @@ func (c *UpdateCmd) Help() string {
   Two files are updated per pnbapp:
     1. config.yaml — deep-merged with <ref>/<x-pnb-ref>/config.yaml; on any
        conflict the reference value takes priority. The merged result is
-       validated (same checks as "pnbapp validate") before it is written;
-       if it fails validation nothing is written for that pnbapp.
+       validated (same checks as "pnbapp validate") before it is written.
     2. values-base.yaml — replaced with the reference copy when the reference
-       app has one; if the reference app does not have a values-base.yaml the
-       local copy is left untouched.
+       app has one; otherwise the local copy is kept.
 
   The --ref argument is normally a local path to a checked-out reference
   repository. It may also be a git repository URL (git@, git://, ssh://,
@@ -101,7 +99,10 @@ Examples:
   # Use a git repository as the reference source; it is cloned into the
   # reference cache (e.g. ~/.cache/pnbapp/reference-kubernetes on Linux, or
   # --ref-cache) and refreshed on subsequent runs
-  pnbapp update -r apps --ref git@github.com:panubo/reference-kubernetes.git`
+  pnbapp update -r apps --ref git@github.com:panubo/reference-kubernetes.git
+
+Next steps:
+  Review the rendered changes after an update with 'pnbapp diff git <path>'.`
 }
 
 // Run executes the update subcommand.

@@ -35,7 +35,7 @@ func (c *InstallCmd) Help() string {
   installed in cluster.
 
 Prerequisites:
-  - helm v3 on PATH (validated at start)
+  - helm v3 on PATH (validated at start; Helm v4 is not supported)
   - helm 'secrets' plugin (validated at start)
   - helm 'diff' plugin v3.7.0 or newer (validated at start)
   - git (the app directory must be inside a git repository)

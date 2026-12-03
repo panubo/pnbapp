@@ -16,8 +16,8 @@ import (
 
 // DiffCmd holds the comparison commands.
 type DiffCmd struct {
-	Dir DiffDirCmd `cmd:"" help:"Performs a diff compared to another directory."      name:"dir"`
-	Git DiffGitCmd `cmd:"" help:"Performs a diff compared to a specified git branch." name:"git"`
+	Dir DiffDirCmd `cmd:"" help:"Compares two pnbapp directories or raw manifest files."              name:"dir"`
+	Git DiffGitCmd `cmd:"" help:"Compares a pnbapp directory or raw manifest file against a git ref." name:"git"`
 }
 
 // Help provides the long-form manual displayed on "pnbapp diff --help".
@@ -39,13 +39,11 @@ Subcommands:
 
 Prerequisites:
   - helm v3 and the 'secrets' plugin on PATH when a source is a pnbapp
-    directory (validated before rendering)
+    directory (validated before rendering; Helm v4 is not supported)
   - kubeconform on PATH when --kubeconform is enabled (default: enabled)
-  - git (only for 'diff git'; the path must be inside a git repo)
+  - git for 'diff git' (the path must be inside a git repository)
   - sops on PATH when the values are encrypted and --sops is enabled
     (default: enabled)
-
-  Note: --dryrun is not supported for the diff subcommands.
 
 Examples:
   # Diff the current app against the main branch (helm-diff mode)
@@ -131,11 +129,44 @@ func renderSide(g *Globals, path, imageTag string, kubeconform bool) (bool, erro
 
 // DiffGitCmd implements the "diff git" subcommand.
 type DiffGitCmd struct {
-	Base        string `name:"base"        help:"Git ref/branch to compare against."                           default:"main"`
-	Path        string `                   help:"Path to the app directory or a raw Kubernetes manifest file." default:"."         arg:"" optional:""`
-	ImageTag    string `name:"image-tag"   help:"Docker image tag to inject."`
-	Kubeconform bool   `name:"kubeconform" help:"Validate YAML output with kubeconform."                       default:"true"                         negatable:""`
-	DiffMode    string `name:"diff-mode"   help:"Diff mode to use (diff, helm-diff)."                          default:"helm-diff"                                 enum:"diff,helm-diff"`
+	Base        string `name:"base"        help:"Git ref/branch to compare against."                            default:"main"`
+	Path        string `                   help:"Path to the app directory or a raw Kubernetes manifest file."  default:"."         arg:"" optional:""`
+	ImageTag    string `name:"image-tag"   help:"Docker image tag to inject when rendering a pnbapp directory."`
+	Kubeconform bool   `name:"kubeconform" help:"Validate YAML output with kubeconform."                        default:"true"                         negatable:""`
+	DiffMode    string `name:"diff-mode"   help:"Diff mode to use (diff, helm-diff)."                           default:"helm-diff"                                 enum:"diff,helm-diff"`
+}
+
+// Help provides the long-form manual displayed on "pnbapp diff git --help".
+func (d *DiffGitCmd) Help() string {
+	return `Description:
+  Renders a pnbapp directory (or reads a raw Kubernetes manifest file) from
+  the current working tree and from a git ref, then diffs the two outputs.
+  The git ref is checked out in a temporary worktree, so the current working
+  tree stays as it is.
+
+  --diff-mode helm-diff (default) prints one section per changed resource.
+  --diff-mode diff prints a plain unified diff of the full manifests.
+
+Prerequisites:
+  - git, with the path inside a git repository
+  - helm v3 and the 'secrets' plugin when the path is a pnbapp directory
+    (Helm v4 is not supported)
+  - kubeconform on PATH when --kubeconform is enabled (default: enabled)
+  - sops on PATH when values are encrypted and --sops is enabled (default:
+    enabled)
+
+Examples:
+  # Diff the current app against main
+  pnbapp diff git
+
+  # Diff against another branch
+  pnbapp diff git --base develop
+
+  # Diff a raw manifest file against its version on main
+  pnbapp diff git prod/manifests.yaml
+
+  # Print a plain unified diff of the full manifests
+  pnbapp diff git --diff-mode diff`
 }
 
 // Run executes the git diff.
@@ -351,9 +382,37 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 type DiffDirCmd struct {
 	Dir1        string `arg:"" help:"First pnbapp directory or raw Kubernetes manifest file to diff."`
 	Dir2        string `arg:"" help:"Second pnbapp directory or raw Kubernetes manifest file to diff."`
-	ImageTag    string `       help:"Docker image tag to inject."                                      name:"image-tag"`
+	ImageTag    string `       help:"Docker image tag to inject when rendering a pnbapp directory."    name:"image-tag"`
 	Kubeconform bool   `       help:"Validate YAML output with kubeconform."                           name:"kubeconform" default:"true"      negatable:""`
 	DiffMode    string `       help:"Diff mode to use (diff, helm-diff)."                              name:"diff-mode"   default:"helm-diff"              enum:"diff,helm-diff"`
+}
+
+// Help provides the long-form manual displayed on "pnbapp diff dir --help".
+func (d *DiffDirCmd) Help() string {
+	return `Description:
+  Renders both inputs and diffs the results. Each input may be a pnbapp
+  directory (rendered with helm template) or a raw Kubernetes manifest file
+  (used verbatim); directory and file inputs can be mixed.
+
+  --diff-mode helm-diff (default) prints one section per changed resource.
+  --diff-mode diff prints a plain unified diff of the full manifests.
+
+Prerequisites:
+  - helm v3 and the 'secrets' plugin when an input is a pnbapp directory
+    (Helm v4 is not supported)
+  - kubeconform on PATH when --kubeconform is enabled (default: enabled)
+  - sops on PATH when values are encrypted and --sops is enabled (default:
+    enabled)
+
+Examples:
+  # Diff two pnbapp directories
+  pnbapp diff dir examples/argocd examples/argocd-staging
+
+  # Diff two raw manifest files
+  pnbapp diff dir prod/manifests.yaml staging/manifests.yaml
+
+  # Print a plain unified diff of the full manifests
+  pnbapp diff dir --diff-mode diff examples/argocd examples/argocd-staging`
 }
 
 // Run executes the directory diff.

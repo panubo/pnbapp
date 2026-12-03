@@ -22,9 +22,12 @@ func main() {
 
 	var cli cmd.CLI
 
-	parser, err := kong.New(&cli,
+	parser, err := kong.New(
+		&cli,
 		kong.Name("pnbapp"),
-		kong.Description("CLI tool for managing Kubernetes applications with Helm and ArgoCD."),
+		kong.Description(
+			"CLI tool for managing Kubernetes applications with Helm v3 and ArgoCD. Helm v4 is not supported.",
+		),
 		kong.UsageOnError(),
 	)
 	if err != nil {

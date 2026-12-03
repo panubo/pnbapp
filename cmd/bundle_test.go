@@ -59,6 +59,34 @@ func TestBundleCmdHelp(t *testing.T) {
 	}
 }
 
+// TestBundleSubcommandHelp verifies each bundle subcommand has long-form
+// help that explains what it does and how to use it.
+func TestBundleSubcommandHelp(t *testing.T) {
+	tests := map[string]string{
+		"push":  (&BundlePushCmd{}).Help(),
+		"pull":  (&BundlePullCmd{}).Help(),
+		"watch": (&BundleWatchCmd{}).Help(),
+		"info":  (&BundleInfoCmd{}).Help(),
+	}
+	for name, help := range tests {
+		if help == "" {
+			t.Errorf("%s: expected non-empty help text", name)
+			continue
+		}
+		for _, want := range []string{"Description:", "Prerequisites:", "Examples:"} {
+			if !strings.Contains(help, want) {
+				t.Errorf("%s: help text missing %q", name, want)
+			}
+		}
+		if strings.Contains(help, "Next steps:") {
+			t.Errorf("%s: bundle help should not include next steps", name)
+		}
+	}
+	if strings.Contains(tests["push"], "--image-tag") {
+		t.Error("bundle push help should not mention --image-tag")
+	}
+}
+
 // setupBundleSource creates a bundle source dir with an encrypted-enabled
 // config and one first-level raw manifest. It returns the source dir.
 func setupBundleSource(t *testing.T) string {

@@ -26,6 +26,9 @@ func TestMigrateCmdHelp(t *testing.T) {
 		"helm",
 		"Examples:",
 		"pnbapp migrate",
+		"Next steps:",
+		"pnbapp validate",
+		"pnbapp diff git",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help text missing %q", want)
