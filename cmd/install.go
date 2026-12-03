@@ -27,12 +27,12 @@ type InstallCmd struct {
 // Help provides the long-form manual displayed on "pnbapp install --help".
 func (c *InstallCmd) Help() string {
 	return `Description:
-  Performs a helm upgrade --install on a pnbapp directory (supporting both a
-  modern config.yaml and a legacy config.sh). By default it creates the target
-  namespace and verifies the target cluster name matches the configured
-  values. It can preview the change with the helm diff plugin instead of
-  applying it, and can redeploy using the image tag already installed in
-  cluster.
+  (LEGACY) Performs a helm upgrade --install on a pnbapp directory
+  (supporting both a modern config.yaml and a legacy config.sh). By default
+  it creates the target namespace and verifies the target cluster name
+  matches the configured values. It can preview the change with the helm diff
+  plugin instead of applying it, and can redeploy using the image tag already
+  installed in cluster.
 
 Prerequisites:
   - helm v3 on PATH (validated at start)

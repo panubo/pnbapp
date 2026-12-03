@@ -27,12 +27,12 @@ type HelmRepo struct {
 // Help provides the long-form manual displayed on "pnbapp migrate --help".
 func (m *MigrateCmd) Help() string {
 	return `Description:
-  Converts a legacy config.sh file into a modern, declarative config.yaml
-  file in the same directory (LEGACY transition helper). It splits the
-  <repo>/<chart> value into chart plus an auto-discovered repoURL, maps
-  legacy variables to their modern equivalents, and records transition
-  extensions (x-inject-namespace, x-k8s-server, x-docker-registry, and
-  friends). It also inspects the directory: an extras/ folder sets
+  (LEGACY) Converts a legacy config.sh file into a modern, declarative
+  config.yaml file in the same directory (LEGACY transition helper). It
+  splits the <repo>/<chart> value into chart plus an auto-discovered
+  repoURL, maps legacy variables to their modern equivalents, and records
+  transition extensions (x-inject-namespace, x-k8s-server, x-docker-registry,
+  and friends). It also inspects the directory: an extras/ folder sets
   extrasDir: true, and SOPS-encrypted extras set x-sops-extras: true.
 
 Prerequisites:

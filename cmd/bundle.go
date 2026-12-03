@@ -22,10 +22,10 @@ var ErrNoBundleTag = errors.New("no tag found")
 
 // BundleCmd holds the bundle subcommands.
 type BundleCmd struct {
-	Push  BundlePushCmd  `cmd:"" help:"Bundle a directory of pnbapps and push to the configured OCI repo." name:"push"`
-	Pull  BundlePullCmd  `cmd:"" help:"Pull the latest bundle from the configured OCI repo and apply it."  name:"pull"`
-	Watch BundleWatchCmd `cmd:"" help:"Pull in a loop, watching the repo for new bundle versions."         name:"watch"`
 	Info  BundleInfoCmd  `cmd:"" help:"Show bundle config and current version information."                name:"info"`
+	Pull  BundlePullCmd  `cmd:"" help:"Pull the latest bundle from the configured OCI repo and apply it."  name:"pull"`
+	Push  BundlePushCmd  `cmd:"" help:"Bundle a directory of pnbapps and push to the configured OCI repo." name:"push"`
+	Watch BundleWatchCmd `cmd:"" help:"Pull in a loop, watching the repo for new bundle versions."         name:"watch"`
 }
 
 // Help provides the long-form manual displayed on "pnbapp bundle --help".
@@ -42,13 +42,13 @@ func (c *BundleCmd) Help() string {
   lazily); SOPS is required when encryption is configured.
 
 Subcommands:
-  push    Render the pnbapps under a directory and push the result as a new
-          bundle tag to the configured OCI repo.
-  pull    Pull the latest bundle, write its version to the version file, and
-          copy the manifests to the destination directory.
-  watch   Like pull, but in a loop, polling the repo for new bundle versions.
   info    Show the bundle config, latest remote tag, and current applied
           version.
+  pull    Pull the latest bundle, write its version to the version file, and
+          copy the manifests to the destination directory.
+  push    Render the pnbapps under a directory and push the result as a new
+          bundle tag to the configured OCI repo.
+  watch   Like pull, but in a loop, polling the repo for new bundle versions.
 
 Config file (.pnbapp-bundle.yaml):
   # The OCI repo that bundles are pushed to and pulled from (required).
