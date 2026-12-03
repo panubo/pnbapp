@@ -314,24 +314,11 @@ func BuildTemplateArgs(
 	}
 	args = append(args, releaseName)
 
-	// Chart / Repo URL parsing
-	switch {
-	case strings.HasPrefix(cfg.RepoURL, "http://") || strings.HasPrefix(cfg.RepoURL, "https://"):
-		args = append(args, "--repo", cfg.RepoURL, cfg.Chart)
-	case cfg.RepoURL != "":
-		// OCI registry
-		args = append(args, "oci://"+cfg.RepoURL+"/"+cfg.Chart)
-	default:
-		// Local chart
-		localChartPath := filepath.Join(chartsDir, cfg.Chart)
-		if _, err := os.Stat(localChartPath); err != nil {
-			return nil, nil, false, fmt.Errorf(
-				"target chart doesn't exist at local path: %s",
-				localChartPath,
-			)
-		}
-		args = append(args, localChartPath)
+	src, err := chartSourceFromRepo(chartsDir, cfg)
+	if err != nil {
+		return nil, nil, false, err
 	}
+	args = append(args, src.helmArgs()...)
 
 	return args, tempFiles, sopsRequired, nil
 }
@@ -560,23 +547,11 @@ func BuildInstallArgs(
 	}
 	args = append(args, releaseName)
 
-	// Chart / Repo URL parsing
-	switch {
-	case strings.HasPrefix(cfg.RepoURL, "http://") || strings.HasPrefix(cfg.RepoURL, "https://"):
-		args = append(args, "--repo", cfg.RepoURL, cfg.Chart)
-	case cfg.RepoURL != "":
-		args = append(args, "oci://"+cfg.RepoURL+"/"+cfg.Chart)
-	default:
-		// Local chart
-		localChartPath := filepath.Join(chartsDir, cfg.Chart)
-		if _, err := os.Stat(localChartPath); err != nil {
-			return nil, nil, false, fmt.Errorf(
-				"target chart doesn't exist at local path: %s",
-				localChartPath,
-			)
-		}
-		args = append(args, localChartPath)
+	src, err := chartSourceFromRepo(chartsDir, cfg)
+	if err != nil {
+		return nil, nil, false, err
 	}
+	args = append(args, src.helmArgs()...)
 
 	return args, tempFiles, sopsRequired, nil
 }

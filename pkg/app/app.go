@@ -100,6 +100,28 @@ func ReadFile(filePath string) (*Config, error) {
 	return Read(f)
 }
 
+// ValidateYAMLFile reads a file and checks that every YAML document in it is
+// syntactically valid. It does not interpret the content.
+func ValidateYAMLFile(filePath string) error {
+	// #nosec G304 -- filePath is supplied by user input and cleaned securely
+	f, err := os.Open(filepath.Clean(filePath))
+	if err != nil {
+		return fmt.Errorf("failed to open YAML file: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	dec := yaml.NewDecoder(f)
+	for {
+		var doc interface{}
+		if err := dec.Decode(&doc); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return fmt.Errorf("invalid YAML: %w", err)
+		}
+	}
+}
+
 // Validate checks the configuration for semantic correctness and required fields.
 func (c *Config) Validate() error {
 	if c.Chart == "" {

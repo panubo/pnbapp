@@ -235,7 +235,16 @@ Performs a `helm upgrade --install` on a pnbapp directory (supporting both legac
 
 ### `pnbapp validate`
 
-Validates a pnbapp config.yaml against the json schema.
+Validates a pnbapp directory. By default it performs three lightweight checks:
+
+1. `config.yaml` has valid structure and required fields.
+2. The configured chart exists: `repoURL` + `chart` + `targetRevision` is resolved with `helm show chart`, or `<repo>/charts/<chart>` exists for local charts.
+3. The values files (`values-base.yaml`, `values.yaml`, `secrets.yaml`, `extraValues`) and `extras/*.yaml` files (when `extrasDir` is enabled) are syntactically valid YAML.
+
+For full render-time validation, including a chart's `values.schema.json`, use `pnbapp template`.
+
+#### Command Flags:
+- **`--config-only`**: Only validate `config.yaml`; skip the chart existence check and YAML file checks. This is fast, offline, and requires no external binaries.
 
 ### `pnbapp app` (NOT YET IMPLEMENTED)
 
@@ -313,7 +322,7 @@ FAILED: 4 app(s) — 0 updated, 1 up to date, 0 skipped, 3 failed
 A failed run exits non-zero.
 
 Two files are updated:
-- **`config.yaml`** — deep-merged with `<ref>/<x-pnb-ref>/config.yaml`; on any conflict the reference value takes priority. The merged result is validated (the same checks as `pnbapp validate`) before it is written; if it fails validation nothing is written.
+- **`config.yaml`** — deep-merged with `<ref>/<x-pnb-ref>/config.yaml`; on any conflict the reference value takes priority. The merged result is validated (the same config checks as `pnbapp validate --config-only`) before it is written; if it fails validation nothing is written.
 - **`values-base.yaml`** — replaced with the reference copy when the reference app has one; if the reference app does not, the local copy is left untouched.
 
 Only files that actually differ are written; per-file outcomes (`updated`, `replaced`, `unchanged`, or `skipped (not in reference)` for `values-base.yaml`) appear in the per-app status line.
