@@ -64,9 +64,6 @@ homebrew_casks:
       owner: panubo
       name: homebrew-tap
       branch: main
-      # Must have write access to panubo/homebrew-tap (and panubo/pnbapp for the
-      # release itself). Set GITHUB_TOKEN when running `make release`.
-      token: "{{ .Env.GITHUB_TOKEN }}"
     directory: Casks
     homepage: https://github.com/panubo/pnbapp
     description: CLI tool for managing Kubernetes applications with Helm v3 and ArgoCD
@@ -79,7 +76,8 @@ homebrew_casks:
     skip_upload: auto
     caveats: |
       pnbapp requires helm v3 and kubeconform:
-        brew install helm kubeconform
+        brew install helm@3 kubeconform
+        brew link --overwrite helm@3   # helm@3 is keg-only
       Optional extras: sops (secrets decryption), oras (bundle subcommands),
       kubernetes-cli (kubectl).
     hooks:

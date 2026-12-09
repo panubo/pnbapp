@@ -63,7 +63,9 @@ On macOS the Homebrew cask does not install the system dependencies; install the
 separately:
 
 ```bash
-brew install helm kubeconform
+brew install helm@3 kubeconform
+# helm@3 is keg-only so it can coexist with helm v4; link it so `helm` is v3
+brew link --overwrite helm@3
 ```
 
 Install `oras` to use the `bundle` subcommands; it is validated lazily at command start with clear error messages.

@@ -48,7 +48,9 @@ clean:
 install-dev-deps:
 	@which brew > /dev/null || (echo "Error: Homebrew is required. Install from https://brew.sh" && exit 1)
 	@echo "Installing dev dependencies via Homebrew..."
-	brew install go golangci-lint goreleaser helm kubeconform kubernetes-cli sops
+	brew install go golangci-lint goreleaser helm@3 kubeconform kubernetes-cli sops
+	@echo "Linking helm@3 (keg-only, so helm v4 can coexist)..."
+	-brew link --overwrite helm@3
 	@echo "Installing required Helm plugins..."
 	helm plugin list | grep -q "diff" || helm plugin install --verify=false https://github.com/databus23/helm-diff
 	helm plugin list | grep -q "secrets" || helm plugin install --verify=false https://github.com/jkroepke/helm-secrets
