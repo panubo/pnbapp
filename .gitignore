@@ -1,4 +1,6 @@
-scripts/
+# Local, untracked helper scripts (the tracked release script is whitelisted)
+scripts/*
+!scripts/generate-completions.sh
 GOLANG_CLI_SPEC.md
 
 # Local Go directories
@@ -9,3 +11,8 @@ GOLANG_CLI_SPEC.md
 bin/
 pnbapp
 
+# Generated shell completions (release archives only)
+completions/
+
+# GoReleaser output
+dist/

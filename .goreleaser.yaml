@@ -8,6 +8,9 @@ project_name: pnbapp
 before:
   hooks:
     - go mod tidy
+    # Prebuild completions: the cask cannot generate them at install time
+    # because the unsigned binary is quarantined by macOS.
+    - ./scripts/generate-completions.sh
 
 builds:
   - env:
@@ -39,6 +42,9 @@ archives:
       - goos: windows
         formats:
           - zip
+    files:
+      - src: "completions/*"
+        dst: "completions"
 
 checksum:
   name_template: checksums.txt
@@ -74,6 +80,14 @@ homebrew_casks:
       template: "https://github.com/panubo/pnbapp/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
     binaries:
       - pnbapp
+    # Completions are prebuilt by scripts/generate-completions.sh and shipped in
+    # the archives. We cannot use generate_completions_from_executable: the
+    # released binary is not code-signed, so macOS quarantines it during
+    # install and the generation command fails.
+    completions:
+      bash: completions/pnbapp.bash
+      zsh: completions/pnbapp.zsh
+      fish: completions/pnbapp.fish
     # Prereleases are not pushed to the tap.
     skip_upload: auto
     caveats: |
