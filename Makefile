@@ -4,7 +4,7 @@ export GOCACHE := $(shell pwd)/.gocache
 export GOLANGCI_LINT_CACHE := $(shell pwd)/.golangci-lint-cache
 export GOTOOLCHAIN := go1.26.7+auto
 
-.PHONY: all build test test-e2e lint snapshot release clean schema install-dev-deps
+.PHONY: all build test test-e2e lint snapshot release completions clean schema install-dev-deps
 
 all: lint test build schema
 
@@ -29,6 +29,11 @@ schema: build
 snapshot:
 	goreleaser build --snapshot --clean
 
+# Generate shell completions into completions/ (also run by GoReleaser
+# before-hooks when packaging release archives).
+completions:
+	./scripts/generate-completions.sh
+
 # Cut and publish a release (GitHub release + checksums + Homebrew cask).
 # Requires GITHUB_TOKEN with write access to panubo/pnbapp AND
 # panubo/homebrew-tap. See DEVELOPMENT.md.
@@ -39,7 +44,8 @@ release:
 	goreleaser release --clean
 
 clean:
-	rm -f pnbapp schema.json
+	rm -f pnbapp schema.json pnbapp-gen
+	rm -rf completions/
 	rm -rf bin/
 	rm -rf dist/
 	-chmod -R +w .gopath/ .gomodcache/ .gocache/ .golangci-lint-cache/ 2>/dev/null || true

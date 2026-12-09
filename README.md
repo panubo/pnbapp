@@ -18,6 +18,8 @@ Upgrade an existing installation with:
 brew upgrade --cask pnbapp
 ```
 
+Bash, zsh and fish completions are installed automatically by the cask.
+
 The release binaries are not code-signed or notarised. The cask removes the macOS
 quarantine attribute after installation; if you download and install a release
 archive manually on macOS, remove it yourself:
@@ -383,12 +385,14 @@ pnbapp version
 
 ### `pnbapp completion`
 
-Outputs shell code for initialising tab completions. Pass a shell name, or omit it to detect the current login shell.
+Outputs shell code for initialising tab completions. Pass a shell name, or omit it to detect the current login shell. Use `-c` to print the initialisation code itself (without it, the command prints instructions on how to enable completions).
 
 ```bash
-pnbapp completion bash
-pnbapp completion zsh
+source <(pnbapp completion bash -c)
+source <(pnbapp completion zsh -c)
 ```
+
+Completions are dynamic: the installed `pnbapp` binary on `PATH` is invoked to generate candidates, so they keep working after upgrades. The Homebrew cask installs bash, zsh and fish completions for you.
 
 ## Bundle Commands
 
