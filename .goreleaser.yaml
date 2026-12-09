@@ -40,6 +40,55 @@ archives:
         formats:
           - zip
 
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# Publish a GitHub release on panubo/pnbapp. Releases are cut manually from a
+# developer machine (see DEVELOPMENT.md) because the Homebrew tap is a separate
+# repository, so no repository-scoped GitHub Actions token is available here.
+release:
+  github:
+    owner: panubo
+    name: pnbapp
+  draft: false
+  prerelease: auto
+  name_template: "{{.ProjectName}} v{{.Version}}"
+
+# Our Homebrew tap: https://github.com/panubo/homebrew-tap
+# A cask (rather than a formula) is used because the binaries are not signed or
+# notarised; the post-install hook strips the macOS quarantine attribute.
+homebrew_casks:
+  - name: pnbapp
+    repository:
+      owner: panubo
+      name: homebrew-tap
+      branch: main
+    directory: Casks
+    homepage: https://github.com/panubo/pnbapp
+    description: CLI tool for managing Kubernetes applications with Helm v3 and ArgoCD
+    url:
+      template: "https://github.com/panubo/pnbapp/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
+      using: archive
+    binaries:
+      - pnbapp
+    # Prereleases are not pushed to the tap.
+    skip_upload: auto
+    caveats: |
+      pnbapp requires helm v3 and kubeconform:
+        brew install helm@3 kubeconform
+        brew link --overwrite helm@3   # helm@3 is keg-only
+      Optional extras: sops (secrets decryption), oras (bundle subcommands),
+      kubernetes-cli (kubectl).
+    hooks:
+      post:
+        # Type 2 install steps DSL (goreleaser >= v2.19): the binary is not
+        # signed or notarised, so strip the macOS quarantine flag after install.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/pnbapp"]
+          end
+
 changelog:
   sort: asc
   filters:
