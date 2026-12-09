@@ -2,13 +2,69 @@
 
 CLI tool for managing Kubernetes applications with Helm v3 and ArgoCD.
 
-### System Dependencies
+## Installation
+
+### Homebrew (recommended)
+
+`pnbapp` is published as a Homebrew cask in the [panubo/tap](https://github.com/panubo/homebrew-tap) tap:
+
+```bash
+brew install --cask panubo/tap/pnbapp
+```
+
+Upgrade an existing installation with:
+
+```bash
+brew upgrade --cask pnbapp
+```
+
+The release binaries are not code-signed or notarised. The cask removes the macOS
+quarantine attribute after installation; if you download and install a release
+archive manually on macOS, remove it yourself:
+
+```bash
+xattr -d com.apple.quarantine /path/to/pnbapp
+```
+
+### Release binaries
+
+Pre-built `linux` and `darwin` binaries (amd64/arm64) are attached to every
+[GitHub release](https://github.com/panubo/pnbapp/releases). Each archive is
+listed in `checksums.txt`; verify it before installing:
+
+```bash
+sha256sum -c --ignore-missing checksums.txt
+```
+
+### From source
+
+With a Go toolchain installed:
+
+```bash
+go install github.com/panubo/pnbapp@latest
+```
+
+Or clone the repository and build with the `Makefile`:
+
+```bash
+make build
+```
+
+## System Dependencies
+
 - **Helm v3** (Required)
 - **Kubeconform** (Required, used to validate generated Kubernetes manifests using `-strict -ignore-missing-schemas` validation, with the bundled schemas plus the [Datree CRDs catalog](https://github.com/datreeio/CRDs-catalog))
 - **SOPS** (Optional, required if decrypting raw secrets inside `extras/` using `x-sops-extras: true` and `--sops`)
 - **oras** (Optional, required by the `bundle` subcommands to push/pull OCI artifacts and list repository tags)
 
 **IMPORTANT:** Only Helm v3 is supported. **Helm v4 is NOT supported.**
+
+On macOS the Homebrew cask does not install the system dependencies; install them
+separately:
+
+```bash
+brew install helm kubeconform
+```
 
 Install `oras` to use the `bundle` subcommands; it is validated lazily at command start with clear error messages.
 

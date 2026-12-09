@@ -54,6 +54,46 @@ When implementing boolean flags in your CLI commands (especially inside `cmd/roo
      ```
    - This provides excellent, self-documenting discoverability for your users.
 
+## Releasing
+
+Releases are cut **manually from a developer machine**, not from CI: publishing
+requires write access to two repositories (this one and the Homebrew tap), and no
+repository-scoped GitHub Actions token has that access.
+
+Prerequisites:
+
+- `goreleaser` (>= v2.19, for the Homebrew cask install-steps DSL) and `git`:
+  ```bash
+  brew install goreleaser
+  ```
+- A `GITHUB_TOKEN` environment variable holding a token with **write access to
+  `panubo/pnbapp` and `panubo/homebrew-tap`** (classic PAT with `repo` scope, or a
+  fine-grained PAT enabled for both repositories).
+
+Cut a release from an up-to-date `main`:
+
+```bash
+# 1. Tag the release (the tag drives the version reported by `pnbapp version`)
+git tag -a v0.1.0 -m "v0.1.0"
+git push origin v0.1.0
+
+# 2. Publish (builds, GitHub release, checksums.txt, Homebrew cask)
+export GITHUB_TOKEN=...
+make release
+```
+
+`make release` runs `goreleaser release --clean` using `.goreleaser.yaml`, which:
+
+- builds static `linux`/`darwin` binaries for `amd64` and `arm64`;
+- creates the `pnbapp vX.Y.Z` GitHub release with `tar.gz` archives;
+- uploads `checksums.txt` (sha256);
+- pushes the generated `Casks/pnbapp.rb` to `panubo/homebrew-tap` (prereleases are
+  skipped). The cask's post-install hook strips the macOS quarantine attribute
+  because the binaries are not signed/notarised.
+
+Validate config changes without publishing with `goreleaser check` and
+`make snapshot`.
+
 ## Code Formatting & Quality
 
 Code must be formatted and linted before being committed or reviewed.

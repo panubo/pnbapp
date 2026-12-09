@@ -4,7 +4,7 @@ export GOCACHE := $(shell pwd)/.gocache
 export GOLANGCI_LINT_CACHE := $(shell pwd)/.golangci-lint-cache
 export GOTOOLCHAIN := go1.26.7+auto
 
-.PHONY: all build test test-e2e lint snapshot clean schema install-dev-deps
+.PHONY: all build test test-e2e lint snapshot release clean schema install-dev-deps
 
 all: lint test build schema
 
@@ -28,6 +28,15 @@ schema: build
 
 snapshot:
 	goreleaser build --snapshot --clean
+
+# Cut and publish a release (GitHub release + checksums + Homebrew cask).
+# Requires GITHUB_TOKEN with write access to panubo/pnbapp AND
+# panubo/homebrew-tap. See DEVELOPMENT.md.
+release:
+	@git describe --exact-match --tags HEAD >/dev/null 2>&1 || \
+		(echo "Error: HEAD is not tagged. Create and push a tag first, e.g.:" && \
+		 echo "  git tag -a v0.1.0 -m 'v0.1.0' && git push origin v0.1.0" && exit 1)
+	goreleaser release --clean
 
 clean:
 	rm -f pnbapp schema.json
