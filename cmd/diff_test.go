@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/alecthomas/kong"
 	"github.com/panubo/pnbapp/internal/testutil"
 )
 
@@ -247,6 +248,46 @@ func TestDiffDirCmdRun_Success(t *testing.T) {
 	}
 }
 
+func TestDiffCompactFlagCounter(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{name: "default", args: []string{"diff", "dir", "a", "b"}, want: 0},
+		{name: "long once", args: []string{"diff", "dir", "a", "b", "--compact"}, want: 1},
+		{
+			name: "long repeated",
+			args: []string{"diff", "dir", "a", "b", "--compact", "--compact"},
+			want: 2,
+		},
+		{name: "short repeated", args: []string{"diff", "dir", "a", "b", "-c", "-c"}, want: 2},
+		{name: "short combined", args: []string{"diff", "dir", "a", "b", "-cc"}, want: 2},
+		{name: "git flag", args: []string{"diff", "git", "-c"}, want: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var cli CLI
+			parser, err := kong.New(&cli, kong.Name("pnbapp"))
+			if err != nil {
+				t.Fatalf("failed to build parser: %v", err)
+			}
+			if _, err := parser.Parse(tt.args); err != nil {
+				t.Fatalf("failed to parse %v: %v", tt.args, err)
+			}
+
+			got := cli.Diff.Dir.Compact
+			if tt.args[1] == "git" {
+				got = cli.Diff.Git.Compact
+			}
+			if got != tt.want {
+				t.Errorf("compact = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestDiffGitCmdRun_DryRun(t *testing.T) {
 	cmd := &DiffGitCmd{Base: "main", Path: "some-dir"}
 	err := cmd.Run(&Globals{DryRun: true})
@@ -402,6 +443,37 @@ func TestDiffDirCmdRun_RawFiles_HelmDiffMode(t *testing.T) {
 	out := stdoutBuf.String()
 	if !strings.Contains(out, "img:v1") || !strings.Contains(out, "img:v2") {
 		t.Errorf("expected diff to include both image versions, got: %q", out)
+	}
+}
+
+// TestDiffDirCmdRun_RawFiles_CompactMode verifies the compact flag reaches the
+// helm-diff renderer and that no external commands are required.
+func TestDiffDirCmdRun_RawFiles_CompactMode(t *testing.T) {
+	tempDir := t.TempDir()
+	file1 := filepath.Join(tempDir, "base.yaml")
+	file2 := filepath.Join(tempDir, "local.yaml")
+	if err := os.WriteFile(file1, []byte(rawManifestBase), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file2, []byte(rawManifestLocal), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	r := testutil.NewStubRunner(t)
+	var stdoutBuf bytes.Buffer
+	cmd := &DiffDirCmd{
+		Dir1: file1, Dir2: file2, DiffMode: "helm-diff", Compact: 1, Kubeconform: false,
+	}
+
+	if err := cmd.Run(&Globals{Stdout: &stdoutBuf, Stderr: io.Discard}); err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+	if len(r.Calls) != 0 {
+		t.Errorf("expected no external commands for raw-file compact diff, got: %+v", r.Calls)
+	}
+	out := stdoutBuf.String()
+	if !strings.Contains(out, "@@ spec.containers[0].image @@") {
+		t.Errorf("expected compact path context in output, got: %q", out)
 	}
 }
 

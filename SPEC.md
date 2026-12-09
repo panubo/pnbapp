@@ -257,20 +257,34 @@ Planned improvements, in rough order of interest:
 Fetch and output the CRDs found in a Helm release. The command name and exact output format
 are still to be defined; capture the use case before implementing.
 
-### 7. `pnbapp diff` improvements (NOT IMPLEMENTED — backlog)
+### 7. `pnbapp diff` improvements (PARTIALLY IMPLEMENTED — backlog)
 
 #### Secret handling
 
 - Consider adding a `--[no-]show-secrets` option to the diff commands.
 - Consider how to mask secrets in non-helm-diff diff modes.
 
-#### Compact helm-diff output
+#### Compact helm-diff output (IMPLEMENTED — code is source of truth)
 
-- TODO: Support a compact option for helm-diff mode. Currently the whole manifest is
-  printed whenever a resource changes. A compact mode should print only the resource
-  identity (manifest type/API version, kind, and metadata) plus the unified diff with
-  3 lines of context, similar to `diff -u`. This is useful for embedding diffs in
-  GitHub PR comments.
+The `diff git` and `diff dir` commands now accept a repeatable `--compact`/`-c` flag:
+
+- One occurrence (`--compact`, `-c`) prints three lines of context around each change
+  and a `@@ <yaml path> @@` header per hunk, so deeply nested changes remain
+  understandable without printing the whole object. Added objects are printed in full;
+  removed objects keep their body in this mode.
+- Two occurrences (`--compact --compact`, `-c -c`, `-cc`) select extra compact output:
+  only changed lines are printed, without hierarchy paths or context, and removed
+  objects are reduced to `apiVersion`, `kind`, and `metadata` because the deleted body
+  is usually not useful in a PR comment. Added objects are still printed in full.
+- Kong supports the repeated and bundled forms natively via `type:"counter"`; no custom
+  argument parsing is needed.
+
+Further possible refinements (not implemented):
+
+- Decide whether extra compact additions should also be reduced to identity metadata.
+- Consider an explicit flag for the context line count instead of the fixed three lines.
+- Consider rendering YAML ancestor lines (rather than a dotted path) for hierarchy
+  context, if the inline path syntax proves unclear in practice.
 
 ### 8. `config.yaml` documentation notes (TODO)
 

@@ -221,8 +221,9 @@ Performs a helm template on a pnbapp directory in the current working tree and a
 - **`--image-tag`**: Docker image tag to inject when rendering a pnbapp directory.
 - **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -ignore-missing-schemas` (default: enabled; applies to raw manifest files too). The global schema-location and cache flags apply here as well.
 - **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
+- **`--compact`** (`-c`, repeatable): Compact helm-diff output. Repeat the flag (`--compact --compact`, `-c -c`, or `-cc`) for extra compact output.
 
-The output format of both `--diff-mode` options is documented in [Diff output format](#diff-output-format) under `pnbapp diff dir`.
+The output format of both `--diff-mode` options, including compact output, is documented in [Diff output format](#diff-output-format) under `pnbapp diff dir`.
 
 ### `pnbapp diff dir`
 
@@ -232,6 +233,7 @@ Performs a helm template on two pnbapp directories and diffs the manifests. Each
 - **`--image-tag`**: Docker image tag to inject when rendering a pnbapp directory.
 - **`--[no-]kubeconform`**: Enable or disable validation of the generated YAML outputs with `kubeconform -strict -ignore-missing-schemas` (default: enabled; applies to raw manifest files too). The global schema-location and cache flags apply here as well.
 - **`--diff-mode`**: Diff mode to use (`helm-diff` or `diff`, default: `helm-diff`).
+- **`--compact`** (`-c`, repeatable): Compact helm-diff output. Repeat the flag (`--compact --compact`, `-c -c`, or `-cc`) for extra compact output.
 
 #### Diff output format
 
@@ -286,6 +288,22 @@ default, web-svc, Service (v1) has been added:
 ```
 
 Secret values are always redacted in helm-diff output (e.g. `password: '-------- # (11 bytes)'`).
+
+**Compact output (`--compact`)** prints only the changed resources, using three lines of context around each change (like `diff -u`). Each hunk is preceded by a `@@ <yaml path> @@` line so changes deep in the object remain understandable. Added objects are printed in full because their body is new. Removed objects keep their full body in compact mode. For example:
+
+```console
+default, web, Deployment (apps) has changed:
+@@ spec.template.spec.containers[0].env[0].value @@
+        containers:
+        - env:
+          - name: GREETING
+-           value: hello
++           value: goodbye
+          image: panubo/web:2.0.0
+          name: web
+```
+
+Pass the flag twice (or use `-cc`) for **extra compact** output: the YAML path and context lines are omitted, so only changed lines are printed, and removed objects are reduced to their `apiVersion`, `kind`, and `metadata` block. Added objects are still printed in full. Extra compact output is intended for embedding diffs in pull-request comments where every line counts.
 
 If the two rendered outputs are identical, nothing is printed.
 

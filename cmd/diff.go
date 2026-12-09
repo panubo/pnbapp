@@ -129,11 +129,12 @@ func renderSide(g *Globals, path, imageTag string, kubeconform bool) (bool, erro
 
 // DiffGitCmd implements the "diff git" subcommand.
 type DiffGitCmd struct {
-	Base        string `name:"base"        help:"Git ref/branch to compare against."                            default:"main"`
-	Path        string `                   help:"Path to the app directory or a raw Kubernetes manifest file."  default:"."         arg:"" optional:""`
+	Base        string `name:"base"        help:"Git ref/branch to compare against."                                             default:"main"`
+	Path        string `                   help:"Path to the app directory or a raw Kubernetes manifest file."                   default:"."         arg:"" optional:""`
 	ImageTag    string `name:"image-tag"   help:"Docker image tag to inject when rendering a pnbapp directory."`
-	Kubeconform bool   `name:"kubeconform" help:"Validate YAML output with kubeconform."                        default:"true"                         negatable:""`
-	DiffMode    string `name:"diff-mode"   help:"Diff mode to use (diff, helm-diff)."                           default:"helm-diff"                                 enum:"diff,helm-diff"`
+	Kubeconform bool   `name:"kubeconform" help:"Validate YAML output with kubeconform."                                         default:"true"                         negatable:""`
+	DiffMode    string `name:"diff-mode"   help:"Diff mode to use (diff, helm-diff)."                                            default:"helm-diff"                                 enum:"diff,helm-diff"`
+	Compact     int    `name:"compact"     help:"Compact helm-diff output; repeat (--compact --compact, -cc) for extra compact."                                                                           short:"c" type:"counter"`
 }
 
 // Help provides the long-form manual displayed on "pnbapp diff git --help".
@@ -146,6 +147,9 @@ func (d *DiffGitCmd) Help() string {
 
   --diff-mode helm-diff (default) prints one section per changed resource.
   --diff-mode diff prints a plain unified diff of the full manifests.
+  --compact prints only changed resources with three lines of context and
+  their YAML path. Repeat the flag (-cc) for extra compact output: only
+  changed lines, and deleted objects reduced to their identity metadata.
 
 Prerequisites:
   - git, with the path inside a git repository
@@ -338,6 +342,7 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 
 		options := &diff.Options{
 			OutputContext: -1,
+			Compact:       d.Compact,
 			ShowSecrets:   false,
 		}
 
@@ -382,9 +387,10 @@ func (d *DiffGitCmd) Run(g *Globals) error {
 type DiffDirCmd struct {
 	Dir1        string `arg:"" help:"First pnbapp directory or raw Kubernetes manifest file to diff."`
 	Dir2        string `arg:"" help:"Second pnbapp directory or raw Kubernetes manifest file to diff."`
-	ImageTag    string `       help:"Docker image tag to inject when rendering a pnbapp directory."    name:"image-tag"`
-	Kubeconform bool   `       help:"Validate YAML output with kubeconform."                           name:"kubeconform" default:"true"      negatable:""`
-	DiffMode    string `       help:"Diff mode to use (diff, helm-diff)."                              name:"diff-mode"   default:"helm-diff"              enum:"diff,helm-diff"`
+	ImageTag    string `       help:"Docker image tag to inject when rendering a pnbapp directory."                  name:"image-tag"`
+	Kubeconform bool   `       help:"Validate YAML output with kubeconform."                                         name:"kubeconform" default:"true"      negatable:""`
+	DiffMode    string `       help:"Diff mode to use (diff, helm-diff)."                                            name:"diff-mode"   default:"helm-diff"              enum:"diff,helm-diff"`
+	Compact     int    `       help:"Compact helm-diff output; repeat (--compact --compact, -cc) for extra compact." name:"compact"                                                            short:"c" type:"counter"`
 }
 
 // Help provides the long-form manual displayed on "pnbapp diff dir --help".
@@ -396,6 +402,9 @@ func (d *DiffDirCmd) Help() string {
 
   --diff-mode helm-diff (default) prints one section per changed resource.
   --diff-mode diff prints a plain unified diff of the full manifests.
+  --compact prints only changed resources with three lines of context and
+  their YAML path. Repeat the flag (-cc) for extra compact output: only
+  changed lines, and deleted objects reduced to their identity metadata.
 
 Prerequisites:
   - helm v3 and the 'secrets' plugin when an input is a pnbapp directory
@@ -539,6 +548,7 @@ func (d *DiffDirCmd) Run(g *Globals) error {
 
 		options := &diff.Options{
 			OutputContext: -1,
+			Compact:       d.Compact,
 			ShowSecrets:   false,
 		}
 
