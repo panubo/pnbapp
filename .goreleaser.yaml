@@ -67,9 +67,11 @@ homebrew_casks:
     directory: Casks
     homepage: https://github.com/panubo/pnbapp
     description: CLI tool for managing Kubernetes applications with Helm v3 and ArgoCD
+    # The default install strategy (Homebrew's tar.gz extractor) works, so no
+    # `url.using` is set: it expects a download strategy symbol such as
+    # `:homebrew_curl`/`:nounzip`, not an archive format.
     url:
       template: "https://github.com/panubo/pnbapp/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
-      using: archive
     binaries:
       - pnbapp
     # Prereleases are not pushed to the tap.
