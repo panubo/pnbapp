@@ -20,6 +20,41 @@ var DefaultAPIVersions = []string{
 	"monitoring.coreos.com/v1",
 }
 
+// BuildChartTemplateArgs constructs the helm template arguments for a raw
+// chart directory. The release name defaults to the chart directory base name
+// and can be overridden by the caller's extra arguments.
+func BuildChartTemplateArgs(
+	chartPath, kubeVersion string,
+	debug bool,
+	extraArgs []string,
+) ([]string, error) {
+	absPath, err := filepath.Abs(chartPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get absolute path for %s: %w", chartPath, err)
+	}
+
+	args := []string{
+		"template",
+		"--skip-tests",
+		"--devel",
+	}
+	if kubeVersion != "" {
+		args = append(args, "--kube-version", kubeVersion)
+	}
+	for _, api := range DefaultAPIVersions {
+		args = append(args, "--api-versions", api)
+	}
+	args = append(args, filepath.Base(absPath), absPath)
+
+	if debug {
+		args = append(args, "--debug")
+	}
+
+	// Caller-supplied arguments are appended last so they can override the
+	// defaults above.
+	return append(args, extraArgs...), nil
+}
+
 // VerifyVersion checks that helm v3 is installed and available.
 func VerifyVersion(ctx context.Context) error {
 	out, err := sys.Runner.Run(ctx, "helm", "version")
@@ -323,6 +358,47 @@ func BuildTemplateArgs(
 	return args, tempFiles, sopsRequired, nil
 }
 
+// legacyChartPath returns the local chart path used by a legacy config.sh.
+// An explicit CHART_NAME wins; otherwise the chart defaults to
+// <repo>/charts/<app-directory-name>, matching the historical behaviour.
+func legacyChartPath(repoDir, appDir string, cfg *app.LegacyConfig) (string, error) {
+	if cfg.ChartName != "" {
+		return cfg.ChartName, nil
+	}
+
+	absAppDir, err := filepath.Abs(appDir)
+	if err != nil {
+		return "", fmt.Errorf("failed to get absolute path of %s: %w", appDir, err)
+	}
+	return filepath.Join(repoDir, "charts", filepath.Base(absAppDir)), nil
+}
+
+// ResolveLegacyChartSource resolves the local chart configured by a legacy
+// config.sh. Legacy apps do not support remote chart repositories.
+func ResolveLegacyChartSource(
+	ctx context.Context,
+	appDir string,
+	cfg *app.LegacyConfig,
+) (ChartSource, error) {
+	toplevelOut, err := sys.Runner.Run(ctx, "git", "-C", appDir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return ChartSource{}, fmt.Errorf("failed to resolve git toplevel: %w", err)
+	}
+	repoDir := strings.TrimSpace(string(toplevelOut))
+
+	chartPath, err := legacyChartPath(repoDir, appDir, cfg)
+	if err != nil {
+		return ChartSource{}, err
+	}
+
+	return ChartSource{
+		Name:    chartPath,
+		Version: cfg.ChartVersion,
+		Local:   true,
+		Path:    chartPath,
+	}, nil
+}
+
 // BuildLegacyTemplateArgs constructs the slice of command-line arguments to pass to `helm template` for legacy config.sh.
 func BuildLegacyTemplateArgs(
 	ctx context.Context,
@@ -399,14 +475,12 @@ func BuildLegacyTemplateArgs(
 	}
 	args = append(args, deploymentName)
 
-	// Chart name
-	if cfg.ChartName != "" {
-		args = append(args, cfg.ChartName)
-	} else {
-		chartsDir := filepath.Join(repoDir, "charts")
-		argChartName := filepath.Join(chartsDir, appName)
-		args = append(args, argChartName)
+	// Chart path
+	chartPath, err := legacyChartPath(repoDir, appDir, cfg)
+	if err != nil {
+		return nil, nil, false, err
 	}
+	args = append(args, chartPath)
 
 	return args, tempFiles, sopsRequired, nil
 }
@@ -654,14 +728,12 @@ func BuildLegacyInstallArgs(
 	}
 	args = append(args, deploymentName)
 
-	// Chart name
-	if cfg.ChartName != "" {
-		args = append(args, cfg.ChartName)
-	} else {
-		chartsDir := filepath.Join(repoDir, "charts")
-		argChartName := filepath.Join(chartsDir, appName)
-		args = append(args, argChartName)
+	// Chart path
+	chartPath, err := legacyChartPath(repoDir, appDir, cfg)
+	if err != nil {
+		return nil, nil, false, err
 	}
+	args = append(args, chartPath)
 
 	return args, tempFiles, sopsRequired, nil
 }

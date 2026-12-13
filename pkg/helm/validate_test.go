@@ -274,6 +274,42 @@ func TestExtrasFiles(t *testing.T) {
 	}
 }
 
+func TestResolveLegacyChartSource(t *testing.T) {
+	repoDir := t.TempDir()
+	appDir := filepath.Join(repoDir, "apps", "myapp")
+	testutil.NewStubRunner(t).On("git", func(...string) ([]byte, error) {
+		return []byte(repoDir), nil
+	}, "rev-parse", "--show-toplevel")
+
+	t.Run("default chart path", func(t *testing.T) {
+		src, err := ResolveLegacyChartSource(
+			context.Background(), appDir, &app.LegacyConfig{ChartVersion: "1.2.3"},
+		)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := filepath.Join(repoDir, "charts", "myapp")
+		if !src.Local || src.Path != want || src.Version != "1.2.3" {
+			t.Errorf("unexpected source: %+v", src)
+		}
+	})
+
+	t.Run("explicit chart path", func(t *testing.T) {
+		chartPath := filepath.Join(repoDir, "vendor", "mychart")
+		src, err := ResolveLegacyChartSource(
+			context.Background(),
+			appDir,
+			&app.LegacyConfig{ChartName: chartPath},
+		)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !src.Local || src.Path != chartPath {
+			t.Errorf("unexpected source: %+v", src)
+		}
+	})
+}
+
 func containsArg(args []string, want string) bool {
 	for _, arg := range args {
 		if arg == want {

@@ -88,6 +88,30 @@ func ResolveChartSource(ctx context.Context, appDir string, cfg *app.Config) (Ch
 	return chartSourceFromRepo(filepath.Join(repoDir, "charts"), cfg)
 }
 
+// LocalChartPath validates that path is a Helm chart directory containing
+// Chart.yaml and returns its absolute path.
+func LocalChartPath(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("failed to access path %s: %w", path, err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("path %s is not a directory", path)
+	}
+	if _, err := os.Stat(filepath.Join(path, "Chart.yaml")); err != nil {
+		return "", fmt.Errorf(
+			"path %s does not appear to be a Helm chart (no Chart.yaml found)",
+			path,
+		)
+	}
+
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("failed to get absolute path for %s: %w", path, err)
+	}
+	return absPath, nil
+}
+
 // VerifyChartExists checks that the chart described by src exists. Local
 // charts must be directories containing Chart.yaml. Remote charts are checked
 // with "helm show chart", which resolves the repository and version without

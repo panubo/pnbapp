@@ -153,14 +153,13 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		)
 	}
 
-	// Verify target directory exists
-	info, err := os.Stat(c.Path)
+	// Resolve the pnbapp directory and its config file(s).
+	resolved, err := resolvePnbappPath(c.Path)
 	if err != nil {
-		return fmt.Errorf("failed to access path %s: %w", c.Path, err)
+		return err
 	}
-	if !info.IsDir() {
-		return fmt.Errorf("path %s is not a directory", c.Path)
-	}
+	yamlPath := resolved.YAMLPath
+	shPath := resolved.ShellPath
 
 	// Parse filter flags up front so invalid constraint syntax fails fast,
 	// before any helm invocation.
@@ -172,18 +171,7 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		}
 	}
 
-	// Check if config.yaml or config.sh exists
-	yamlPath := filepath.Join(c.Path, "config.yaml")
-	shPath := filepath.Join(c.Path, "config.sh")
-
-	_, yamlErr := os.Stat(yamlPath)
-	_, shErr := os.Stat(shPath)
-
-	if yamlErr != nil && shErr != nil {
-		return fmt.Errorf("directory %s does not contain either config.yaml or config.sh", c.Path)
-	}
-
-	if yamlErr == nil && shErr == nil {
+	if yamlPath != "" && shPath != "" {
 		_, _ = fmt.Fprintf(
 			stderr,
 			"WARNING: Both config.yaml and config.sh exist in directory %s. Using config.yaml.\n",
@@ -221,7 +209,7 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		}
 	}()
 
-	if yamlErr == nil {
+	if yamlPath != "" {
 		// --- Modern Config (config.yaml) ---
 		cfg, err := app.ReadFile(yamlPath)
 		if err != nil {

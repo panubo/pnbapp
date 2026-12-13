@@ -35,6 +35,7 @@ type Globals struct {
 type CLI struct {
 	Globals
 
+	App          AppCmd                    `cmd:"" help:"Inspects a pnbapp's resolved Helm chart and container images."`
 	Bundle       BundleCmd                 `cmd:"" help:"Bundles pnbapps into an OCI artifact and manages pulling and applying them."`
 	Completion   kongcompletion.Completion `cmd:"" help:"Outputs shell code for initialising tab completions"                                            name:"completion"`
 	Diff         DiffCmd                   `cmd:"" help:"Compares templated outputs."`

@@ -100,6 +100,9 @@ These options are supported across all subcommands:
 | Command | Description |
 | --- | --- |
 | [`pnbapp template`](#pnbapp-template) | Performs a helm template on a pnbapp directory and outputs the templated Kubernetes manifests. |
+| [`pnbapp app`](#pnbapp-app) | Inspects a pnbapp's resolved Helm chart and container images. |
+| [`pnbapp app chart`](#pnbapp-app-chart) | Prints the Chart.yaml of a pnbapp's resolved chart. |
+| [`pnbapp app images`](#pnbapp-app-images) | Lists the container images used by a pnbapp and where they are defined. |
 | [`pnbapp diff git`](#pnbapp-diff-git) | Compares a pnbapp directory or raw manifest file against a git ref. |
 | [`pnbapp diff dir`](#pnbapp-diff-dir) | Compares two pnbapp directories or raw manifest files. |
 | [`pnbapp validate`](#pnbapp-validate) | Validates a pnbapp config.yaml. |
@@ -213,6 +216,57 @@ pnbapp template chart ./mychart --filter kind=deployment -- -n dev
 ```
 
 > Note: a pnbapp directory literally named `chart` is ambiguous — refer to it as `./chart` instead.
+
+### `pnbapp app`
+
+Commands that inspect a single pnbapp. Each subcommand takes `PATH`, the path to a pnbapp directory containing `config.yaml` or legacy `config.sh`; `PATH` defaults to the current directory and uses the same directory/config discovery as `pnbapp template`. When a legacy `config.sh` is used, these two commands print a deprecation warning: support for `config.sh` will be dropped in a future release.
+
+| Command | Description |
+| --- | --- |
+| [`pnbapp app chart`](#pnbapp-app-chart) | Prints the Chart.yaml of a pnbapp's resolved chart. |
+| [`pnbapp app images`](#pnbapp-app-images) | Lists the container images used by a pnbapp and where they are defined. |
+
+#### `pnbapp app chart`
+
+```bash
+pnbapp app chart PATH
+```
+
+Resolves the chart configured by the app's `config.yaml` (or legacy `config.sh`) and prints its original `Chart.yaml` verbatim to stdout. The file is not parsed, reformatted, or validated, so comments, key ordering, and whitespace are preserved exactly. Using `config.sh` prints a deprecation warning.
+
+Local charts (no `repoURL`) are read directly from the repository's `charts/` directory. Remote charts (HTTP(S) or OCI) are downloaded with `helm pull` and the top-level `Chart.yaml` is extracted verbatim from the chart archive.
+
+```bash
+# Print the Chart.yaml of the chart configured by the app in this directory
+pnbapp app chart
+
+# Print the Chart.yaml of a specific app
+pnbapp app chart apps/prod/myapp
+
+# Save the original Chart.yaml elsewhere
+pnbapp app chart apps/prod/myapp > /tmp/Chart.yaml
+```
+
+#### `pnbapp app images`
+
+```bash
+pnbapp app images PATH
+```
+
+Resolves the app's chart from `config.yaml` or legacy `config.sh`, renders it with `helm template` using the app's values files and Helm options, and prints a table of every container image used and where it is defined. Using `config.sh` prints a deprecation warning. Images are collected from two places:
+
+1. The chart's `artifacthub.io/images` annotation in `Chart.yaml`.
+2. The rendered output: every YAML document is walked recursively for `image: <string>` values.
+
+The table has `IMAGE` and `SOURCE` columns. `SOURCE` identifies the `Chart.yaml` annotation entry or the rendered Kubernetes resource (kind/name) where the image was found.
+
+```bash
+# List images used by the app in the current directory
+pnbapp app images
+
+# List images for a specific app
+pnbapp app images apps/prod/myapp
+```
 
 ### `pnbapp diff git`
 
