@@ -277,3 +277,29 @@ are still to be defined; capture the use case before implementing.
 - Document that most `config.yaml` items relate to the ArgoCD install.
 - Document that options which do not directly affect the ArgoCD install should be prefixed
   with `x-`.
+
+### 9. ArgoCD rendering differences (KNOWN — documented in README)
+
+`pnbapp template` and the `diff` commands aim to reproduce ArgoCD's Helm rendering, but they
+are not byte-for-byte identical to ArgoCD's manifest generation. The user-facing behaviour is
+documented under "ArgoCD Compatibility and Known Differences" in `README.md`; keep that
+section in sync when the rendering pipeline changes. Known inconsistencies:
+
+- **Resource tracking metadata.** ArgoCD adds tracking metadata during sync — the
+  `app.kubernetes.io/instance` label (default label-based tracking) or the
+  `argocd.argoproj.io/tracking-id` annotation (annotation-based tracking), depending on the
+  ArgoCD resource tracking method. pnbapp's template and diff output does not include it.
+  Possible future work: an opt-in flag to inject tracking metadata into rendered output.
+- **Helm tests and hooks.** pnbapp always passes `--skip-tests` when building `helm template`
+  arguments (`pkg/helm/helm.go`, `cmd/template_chart.go`). ArgoCD does not pass it by default,
+  but ignores unsupported Helm hooks, including test hooks. The `additionalHelmOptions.skipTests`
+  config key exists in the schema but is not consumed by template argument building, and the
+  helm-diff parser (`cmd/diff.go` calls `manifest.Parse` without excluded hooks) does not filter
+  hooks. Possible future work: honour `skipTests` and/or explicitly exclude ArgoCD-unsupported
+  hooks from template/diff output.
+- **Diffs are source-to-source, not live cluster comparisons.** `pnbapp diff git` and
+  `pnbapp diff dir` compare rendered manifests from local/git sources; they do not query the
+  target cluster or compare desired state against live objects as ArgoCD does. Cluster-side
+  drift, admission mutations, defaulted fields, and status are therefore out of scope.
+  Possible future work: an optional live-cluster diff mode (or documented guidance to use
+  `argocd app diff` / `kubectl diff`).
