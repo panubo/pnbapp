@@ -2,6 +2,11 @@
 
 CLI tool for managing Kubernetes applications with Helm v3 and ArgoCD.
 
+> **ArgoCD compatibility:** `pnbapp template` and the `diff` commands are intended to
+> approximate the manifests ArgoCD renders for a Helm chart, but they are not identical.
+> Output may differ from what ArgoCD renders or stores in the cluster; see
+> [ArgoCD Compatibility and Known Differences](#argocd-compatibility-and-known-differences).
+
 ## Installation
 
 ### Homebrew (recommended)
@@ -95,6 +100,47 @@ These options are supported across all subcommands:
   ```
 - **`--[no-]kubeconform-cache`**: Cache remotely downloaded kubeconform schemas on disk (default: enabled).
 - **`--kubeconform-cache-dir`**: Directory for the schema cache (default: `~/.cache/kubeconform`; created automatically when caching is enabled). Used when schema caching is enabled.
+
+## ArgoCD Compatibility and Known Differences
+
+The goal of `pnbapp template` and the `diff` commands is to render the same manifests that
+ArgoCD generates for a Helm chart, so changes can be reviewed locally and compared before
+syncing. The implementation follows ArgoCD's Helm rendering behaviour closely, but it is
+**not a byte-for-byte reimplementation of ArgoCD's manifest generation**. Template output and
+diff output may therefore be inconsistent with what ArgoCD renders or with the live objects
+ArgoCD tracks in the cluster. Treat the output as a close representation, not an
+authoritative source.
+
+Known areas of inconsistency:
+
+### Resource tracking metadata
+
+ArgoCD injects its resource-tracking metadata into managed resources during sync. Depending
+on the configured resource tracking method, this is either the
+`app.kubernetes.io/instance` label (the default label-based tracking) or the
+`argocd.argoproj.io/tracking-id` annotation (annotation-based tracking). `pnbapp template`
+and `pnbapp diff` do not add this metadata to their rendered output, so it can appear as a
+difference when comparing against objects that ArgoCD has already synced. This is expected;
+if it causes a perma-diff, handle it with the application's `ignoreDifferences` configuration.
+
+### Helm test hooks
+
+`pnbapp` always renders charts with `helm template --skip-tests` (in both pnbapp and chart
+mode). ArgoCD does **not** pass `--skip-tests` by default; instead, it ignores the Helm hook
+types it does not support, which includes test hooks (`helm.sh/hook: test` and
+`test-success`). Test resources are therefore usually absent from both outputs, but hook
+handling is not identical and charts that use hooks can produce different results. The
+`additionalHelmOptions.skipTests` config key does not change this: `template` and `diff`
+currently always skip tests.
+
+### Diffs are not live cluster comparisons
+
+`pnbapp diff git` and `pnbapp diff dir` compare rendered manifests from two local or git
+sources. They do not query the target cluster and do not compare desired state against live
+objects, unlike ArgoCD's diff. Their output therefore cannot show cluster-side changes such as
+drift, admission-webhook mutations, defaulted fields, or server-side status. To compare
+against the live cluster, use ArgoCD's own diff (for example `argocd app diff`) or
+`kubectl diff`.
 
 ## Commands
 
@@ -221,6 +267,8 @@ pnbapp template chart ./mychart --filter kind=deployment -- -n dev
 
 Performs a helm template on a pnbapp directory in the current working tree and a helm template on another git branch and diffs the manifests. If a **file** is given instead of a directory, its contents are used verbatim as raw Kubernetes manifests (no helm templating), so large pre-rendered manifests can be helmdiffed just like helm charts/releases — both the working-tree version and the base-ref version of the file.
 
+This is a source-to-source diff: it does not compare against the live cluster (see [Diffs are not live cluster comparisons](#diffs-are-not-live-cluster-comparisons)).
+
 #### Command Flags:
 - **`--base`**: Git ref/branch to compare against (default: `main`).
 - **`--image-tag`**: Docker image tag to inject when rendering a pnbapp directory.
@@ -232,6 +280,8 @@ The output format of both `--diff-mode` options is documented in [Diff output fo
 ### `pnbapp diff dir`
 
 Performs a helm template on two pnbapp directories and diffs the manifests. Each side may also be a **file** containing raw Kubernetes manifests, in which case its contents are diffed verbatim with no helm templating (directory vs file mixes are allowed).
+
+This is a source-to-source diff: it does not compare against the live cluster (see [Diffs are not live cluster comparisons](#diffs-are-not-live-cluster-comparisons)).
 
 #### Command Flags:
 - **`--image-tag`**: Docker image tag to inject when rendering a pnbapp directory.
@@ -591,7 +641,7 @@ managedNamespaceMetadata:
 # Optional.
 additionalHelmOptions:
   skipCrds: true
-  # skipTests: true # or false
+  # skipTests: true # not currently consumed by template/diff (they always pass --skip-tests)
   # passCredentials: true
   # skipSchemaValidation: true
   # version: v3
