@@ -2,6 +2,7 @@ package helm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,6 +50,20 @@ func VerifySecretsPlugin(ctx context.Context) error {
 	return fmt.Errorf(
 		"helm 'secrets' plugin is not installed (required for secure values decryption)",
 	)
+}
+
+// VerifySopsDependencies checks that both the sops binary and the helm secrets
+// plugin are installed. They are checked together because helm-secrets invokes
+// sops to decrypt encrypted values.
+func VerifySopsDependencies(ctx context.Context) error {
+	var errs []error
+	if _, err := sys.Runner.Run(ctx, "sops", "--version"); err != nil {
+		errs = append(errs, fmt.Errorf("sops binary not found or failed to execute: %w", err))
+	}
+	if err := VerifySecretsPlugin(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 // VerifyDiffPlugin checks that the helm diff plugin (version 3.7.0 or newer) is installed.

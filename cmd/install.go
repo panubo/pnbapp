@@ -36,11 +36,11 @@ func (c *InstallCmd) Help() string {
 
 Prerequisites:
   - helm v3 on PATH (validated at start; Helm v4 is not supported)
-  - helm 'secrets' plugin (validated at start)
   - helm 'diff' plugin v3.7.0 or newer (validated at start)
   - git (the app directory must be inside a git repository)
-  - sops on PATH when the values are encrypted and --sops is enabled
-    (default: enabled)
+  - helm 'secrets' plugin and sops on PATH when encrypted values are
+    actually decrypted (--sops, default: enabled); both are validated
+    together only when needed
 
 Examples:
   # Install (or upgrade) the pnbapp in the current directory
@@ -57,11 +57,8 @@ Examples:
 func (c *InstallCmd) Run(g *Globals) error {
 	ctx := context.Background()
 
-	// Perform Helm version and plugin validations before anything else
+	// Perform Helm version and diff plugin validations before anything else
 	if err := helm.VerifyVersion(ctx); err != nil {
-		return err
-	}
-	if err := helm.VerifySecretsPlugin(ctx); err != nil {
 		return err
 	}
 	if err := helm.VerifyDiffPlugin(ctx); err != nil {
@@ -308,6 +305,12 @@ func (c *InstallCmd) Run(g *Globals) error {
 	// Propagate additional args (only if not in diff mode)
 	if c.AdditionalArgs != "" && !c.Diff {
 		args = append(args, strings.Fields(c.AdditionalArgs)...)
+	}
+
+	// sops and helm-secrets are only required when encrypted values are
+	// actually passed to helm.
+	if err := verifySopsDeps(ctx, argsNeedSops(args)); err != nil {
+		return err
 	}
 
 	// Run helm execution

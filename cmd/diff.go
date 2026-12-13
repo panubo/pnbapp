@@ -38,12 +38,13 @@ Subcommands:
         (default: main). Uses a temporary git worktree for the base ref.
 
 Prerequisites:
-  - helm v3 and the 'secrets' plugin on PATH when a source is a pnbapp
-    directory (validated before rendering; Helm v4 is not supported)
+  - helm v3 on PATH when a source is a pnbapp directory (validated before
+    rendering; Helm v4 is not supported)
+  - helm 'secrets' plugin and sops on PATH when encrypted values are actually
+    decrypted (--sops, default: enabled); both are validated together only
+    when needed
   - kubeconform on PATH when --kubeconform is enabled (default: enabled)
   - git for 'diff git' (the path must be inside a git repository)
-  - sops on PATH when the values are encrypted and --sops is enabled
-    (default: enabled)
 
 Examples:
   # Diff the current app against the main branch (helm-diff mode)
@@ -149,11 +150,11 @@ func (d *DiffGitCmd) Help() string {
 
 Prerequisites:
   - git, with the path inside a git repository
-  - helm v3 and the 'secrets' plugin when the path is a pnbapp directory
-    (Helm v4 is not supported)
+  - helm v3 when the path is a pnbapp directory (Helm v4 is not supported)
+  - helm 'secrets' plugin and sops when encrypted values are actually
+    decrypted (--sops, default: enabled); both are validated together only
+    when needed
   - kubeconform on PATH when --kubeconform is enabled (default: enabled)
-  - sops on PATH when values are encrypted and --sops is enabled (default:
-    enabled)
 
 Examples:
   # Diff the current app against main
@@ -398,11 +399,11 @@ func (d *DiffDirCmd) Help() string {
   --diff-mode diff prints a plain unified diff of the full manifests.
 
 Prerequisites:
-  - helm v3 and the 'secrets' plugin when an input is a pnbapp directory
-    (Helm v4 is not supported)
+  - helm v3 when an input is a pnbapp directory (Helm v4 is not supported)
+  - helm 'secrets' plugin and sops when encrypted values are actually
+    decrypted (--sops, default: enabled); both are validated together only
+    when needed
   - kubeconform on PATH when --kubeconform is enabled (default: enabled)
-  - sops on PATH when values are encrypted and --sops is enabled (default:
-    enabled)
 
 Examples:
   # Diff two pnbapp directories
