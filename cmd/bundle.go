@@ -39,7 +39,8 @@ func (c *BundleCmd) Help() string {
   (ignoring non-integer tags such as v1.0 or latest) and incremented by one.
 
   The bundle subcommands additionally require oras on PATH (validated
-  lazily); SOPS is required when encryption is configured.
+  lazily); sops and the helm 'secrets' plugin are required together when
+  encryption is configured and validated only when SOPS processing is needed.
 
 Subcommands:
   info    Show the bundle config, latest remote tag, and current applied
@@ -112,10 +113,10 @@ func (c *BundlePushCmd) Help() string {
 
 Prerequisites:
   - oras on PATH to access the OCI repo
-  - helm v3 and the 'secrets' plugin for the template pipeline (Helm v4 is
-    not supported)
+  - helm v3 for the template pipeline (Helm v4 is not supported)
   - kubeconform on PATH when --kubeconform is enabled (default: enabled)
-  - sops on PATH when encryption is configured
+  - sops and the helm 'secrets' plugin on PATH when encryption is configured
+    (both are validated together only when SOPS processing is needed)
 
 Examples:
   # Bundle and push the apps under ./bundle-src
@@ -144,7 +145,8 @@ func (c *BundlePullCmd) Help() string {
 
 Prerequisites:
   - oras on PATH to access the OCI repo
-  - sops on PATH when the bundle is encrypted
+  - sops and the helm 'secrets' plugin on PATH when the bundle is encrypted
+    (both are validated together only when SOPS processing is needed)
   - a destination directory and version file, from the config or --dest and
     --version-file
 
@@ -175,7 +177,8 @@ func (c *BundleWatchCmd) Help() string {
 
 Prerequisites:
   - oras on PATH to access the OCI repo
-  - sops on PATH when the bundle is encrypted
+  - sops and the helm 'secrets' plugin on PATH when the bundle is encrypted
+    (both are validated together only when SOPS processing is needed)
   - a destination directory and version file, from the config or --dest and
     --version-file
 
@@ -396,6 +399,9 @@ func (c *BundlePushCmd) Run(g *Globals) error {
 
 	// Encrypt secrets when encryption is configured.
 	if cfg.EncryptionEnabled() {
+		if err := verifySopsDeps(ctx, true); err != nil {
+			return err
+		}
 		if err := bundle.ProcessDir(
 			ctx, bundle.ManifestsDir(scratch), bundle.EncryptMode, cfg.SopsArgs(), logf,
 		); err != nil {
@@ -519,6 +525,9 @@ func doPull(ctx context.Context, settings *pullSettings, logf bundle.Logf) (int,
 
 	// Decrypt secrets when the bundle was encrypted.
 	if settings.cfg.EncryptionEnabled() {
+		if err := verifySopsDeps(ctx, true); err != nil {
+			return 0, err
+		}
 		if err := bundle.ProcessDir(
 			ctx, bundle.ManifestsDir(scratch), bundle.DecryptMode, settings.cfg.SopsArgs(), logf,
 		); err != nil {

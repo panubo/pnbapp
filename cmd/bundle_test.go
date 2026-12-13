@@ -108,6 +108,16 @@ func mockOrasTags(t *testing.T, r *testutil.StubRunner, tag string) {
 	}, "repo", "tags")
 }
 
+// mockSopsDeps stubs the combined sops/helm-secrets dependency preflight.
+func mockSopsDeps(r *testutil.StubRunner) {
+	r.On("sops", func(...string) ([]byte, error) {
+		return []byte("sops 3.9.0\n"), nil
+	}, "--version")
+	r.On("helm", func(...string) ([]byte, error) {
+		return []byte("secrets\t4.6.5\n"), nil
+	}, "plugin")
+}
+
 // fakeToolOnPath places a dummy executable named `tool` on PATH so that the
 // bundle package's real exec.LookPath discovery succeeds. The actual command
 // output still comes from the mock runner; this only satisfies discovery.
@@ -178,6 +188,7 @@ func TestBundlePushCmdRun_Encrypted(t *testing.T) {
 
 	r := testutil.NewStubRunner(t)
 	mockOrasTags(t, r, "2")
+	mockSopsDeps(r)
 	// sops filestatus: not encrypted; -e: no-op success.
 	r.On("sops", func(...string) ([]byte, error) {
 		return []byte(`{"encrypted":false}`), nil
@@ -210,6 +221,7 @@ func TestBundlePushCmdRun_Dryrun(t *testing.T) {
 
 	r := testutil.NewStubRunner(t)
 	mockOrasTags(t, r, "0")
+	mockSopsDeps(r)
 	r.On("sops", func(...string) ([]byte, error) {
 		return []byte(`{"encrypted":false}`), nil
 	}, "filestatus")
@@ -366,6 +378,35 @@ func TestBundlePushCmdRun_OrasMissing(t *testing.T) {
 	err := cmd.Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "oras not found on PATH") {
 		t.Fatalf("expected oras-missing error, got %v", err)
+	}
+}
+
+func TestBundlePushCmdRun_MissingSopsDeps(t *testing.T) {
+	src := setupBundleSource(t)
+
+	r := testutil.NewStubRunner(t)
+	mockOrasTags(t, r, "0")
+	r.On("sops", func(...string) ([]byte, error) {
+		return nil, errors.New("executable file not found")
+	}, "--version")
+	r.On("helm", func(...string) ([]byte, error) {
+		return []byte("diff\t3.15.11\n"), nil
+	}, "plugin")
+
+	cmd := &BundlePushCmd{Path: src, ConfigPath: filepath.Join(src, bundleConfigFileName)}
+	err := cmd.Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil {
+		t.Fatal("expected missing SOPS dependencies error")
+	}
+	if !strings.Contains(err.Error(), "sops binary not found") ||
+		!strings.Contains(err.Error(), "helm 'secrets' plugin is not installed") {
+		t.Errorf("expected both missing dependency errors, got %v", err)
+	}
+	if _, ok := r.CallMatching("sops", "filestatus"); ok {
+		t.Error("sops must not process files when its dependencies are missing")
+	}
+	if _, ok := r.CallMatching("oras", "push"); ok {
+		t.Error("expected oras push to NOT be called")
 	}
 }
 

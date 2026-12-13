@@ -87,6 +87,71 @@ func TestVerifySecretsPlugin(t *testing.T) {
 	})
 }
 
+func TestVerifySopsDependencies(t *testing.T) {
+	t.Run("sops and secrets plugin installed", func(t *testing.T) {
+		r := testutil.NewStubRunner(t)
+		r.On("sops", func(...string) ([]byte, error) {
+			return []byte("sops 3.9.0\n"), nil
+		}, "--version")
+		r.On("helm", func(...string) ([]byte, error) {
+			return []byte("secrets\t4.6.5\n"), nil
+		}, "plugin")
+
+		if err := VerifySopsDependencies(context.Background()); err != nil {
+			t.Errorf("expected no error, got %v", err)
+		}
+	})
+
+	t.Run("sops missing", func(t *testing.T) {
+		r := testutil.NewStubRunner(t)
+		r.On("sops", func(...string) ([]byte, error) {
+			return nil, errors.New("executable file not found")
+		}, "--version")
+		r.On("helm", func(...string) ([]byte, error) {
+			return []byte("secrets\t4.6.5\n"), nil
+		}, "plugin")
+
+		err := VerifySopsDependencies(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "sops binary not found") {
+			t.Fatalf("expected sops-missing error, got %v", err)
+		}
+	})
+
+	t.Run("secrets plugin missing", func(t *testing.T) {
+		r := testutil.NewStubRunner(t)
+		r.On("sops", func(...string) ([]byte, error) {
+			return []byte("sops 3.9.0\n"), nil
+		}, "--version")
+		r.On("helm", func(...string) ([]byte, error) {
+			return []byte("diff\t3.15.11\n"), nil
+		}, "plugin")
+
+		err := VerifySopsDependencies(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "helm 'secrets' plugin is not installed") {
+			t.Fatalf("expected secrets-plugin-missing error, got %v", err)
+		}
+	})
+
+	t.Run("both missing are reported", func(t *testing.T) {
+		r := testutil.NewStubRunner(t)
+		r.On("sops", func(...string) ([]byte, error) {
+			return nil, errors.New("executable file not found")
+		}, "--version")
+		r.On("helm", func(...string) ([]byte, error) {
+			return []byte("diff\t3.15.11\n"), nil
+		}, "plugin")
+
+		err := VerifySopsDependencies(context.Background())
+		if err == nil {
+			t.Fatal("expected error when both dependencies are missing")
+		}
+		if !strings.Contains(err.Error(), "sops binary not found") ||
+			!strings.Contains(err.Error(), "helm 'secrets' plugin is not installed") {
+			t.Errorf("expected both dependency errors, got %v", err)
+		}
+	})
+}
+
 func TestVerifyDiffPlugin(t *testing.T) {
 	t.Run("valid diff version", func(t *testing.T) {
 		testutil.NewStubRunner(t).On(

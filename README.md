@@ -56,7 +56,8 @@ make build
 
 - **Helm v3** (Required)
 - **Kubeconform** (Required, used to validate generated Kubernetes manifests using `-strict -ignore-missing-schemas` validation, with the bundled schemas plus the [Datree CRDs catalog](https://github.com/datreeio/CRDs-catalog))
-- **SOPS** (Optional, required if decrypting raw secrets inside `extras/` using `x-sops-extras: true` and `--sops`)
+- **SOPS** (Optional, required when encrypted values or secrets inside `extras/` are decrypted with `--sops`)
+- **helm-secrets plugin** (Optional, required together with SOPS; encrypted values are passed to Helm as `secrets://` references)
 - **oras** (Optional, required by the `bundle` subcommands to push/pull OCI artifacts and list repository tags)
 
 **IMPORTANT:** Only Helm v3 is supported. **Helm v4 is NOT supported.**
@@ -71,6 +72,8 @@ brew link --overwrite helm@3
 ```
 
 Install `oras` to use the `bundle` subcommands; it is validated lazily at command start with clear error messages.
+
+The `sops` binary and the helm-secrets plugin are checked together, and only when SOPS processing is actually needed. For example, `pnbapp template --no-sops` and apps with plaintext values do not require either.
 
 ## Global Flags
 
@@ -400,7 +403,7 @@ Completions are dynamic: the installed `pnbapp` binary on `PATH` is invoked to g
 
 Packages a directory of pnbapp directories (plus any raw first-level Kubernetes manifests) into an OCI artifact, optionally encrypting embedded secrets with SOPS, and manages pulling and applying those bundles on an appliance. Uses a `.pnbapp-bundle.yaml` config file (see [Bundle config files](#bundle-config-files) below).
 
-The bundle subcommands additionally require **`oras`** on PATH (validated lazily with clear error messages). `SOPS` is required when `encryption` is configured.
+The bundle subcommands additionally require **`oras`** on PATH (validated lazily with clear error messages). **`sops`** and the **helm-secrets plugin** are required together when `encryption` is configured, and are validated only when SOPS processing is needed.
 
 **Tagging:** bundles are tagged with auto-incrementing **integer** tags. On push, the highest existing integer tag is found (ignoring non-integer tags such as `v1.0`/`latest`) and incremented by one. Non-integer tags in the repo are left alone.
 

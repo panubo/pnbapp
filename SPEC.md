@@ -159,8 +159,8 @@ All external processes (`sops`, `oras`) run through `sys.Runner`.
 #### System dependencies (conditional)
 
 `bundle` additionally requires: **oras** ≥ 1.0.0 (push, pull, and tag listing), and
-**sops** when `encryption` is configured. Validated lazily at command start with clear
-error messages.
+**sops** plus the helm 'secrets' plugin when `encryption` is configured. Validated together
+lazily when SOPS processing is needed, with clear error messages.
 
 #### Testing
 

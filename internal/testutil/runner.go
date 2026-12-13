@@ -87,7 +87,8 @@ func (r *StubRunner) OnStream(name string, h StreamHandler, tokens ...string) *S
 }
 
 // HelmGitDefaults registers the standard handlers for the helm/git pre-flight
-// checks used by the template, install, and diff commands.
+// checks used by the template, install, and diff commands, plus the sops
+// version check used when encrypted values are present.
 func (r *StubRunner) HelmGitDefaults(toplevel, prefix string) *StubRunner {
 	return r.
 		On("helm", func(...string) ([]byte, error) {
@@ -96,6 +97,9 @@ func (r *StubRunner) HelmGitDefaults(toplevel, prefix string) *StubRunner {
 		On("helm", func(...string) ([]byte, error) {
 			return []byte("secrets\t4.6.5\ndiff\t3.15.11\n"), nil
 		}, "plugin").
+		On("sops", func(...string) ([]byte, error) {
+			return []byte("sops 3.9.0\n"), nil
+		}, "--version").
 		On("git", func(...string) ([]byte, error) {
 			return []byte(toplevel), nil
 		}, "rev-parse", "--show-toplevel").

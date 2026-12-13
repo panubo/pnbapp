@@ -125,6 +125,12 @@ func (c *TemplateCmd) runChartMode(g *Globals) error {
 		return nil
 	}
 
+	// Chart mode does not add SOPS handling itself, but a user-supplied
+	// secrets:// values file still requires helm-secrets and sops.
+	if err := verifySopsDeps(ctx, argsNeedSops(args)); err != nil {
+		return err
+	}
+
 	colorEnabled := isColorEnabled(c.Colour, stdout)
 	return executeAndProcessTemplate(
 		ctx, stdout, stderr, args,

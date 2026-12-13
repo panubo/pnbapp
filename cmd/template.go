@@ -76,10 +76,10 @@ func (c *TemplateCmd) Help() string {
 
 Prerequisites:
   - helm v3 on PATH (validated at start; Helm v4 is not supported)
-  - helm 'secrets' plugin (validated at start)
+  - helm 'secrets' plugin and sops on PATH when encrypted values or extras
+    are actually decrypted (--sops, default: enabled); both are validated
+    together only when needed
   - kubeconform on PATH when --kubeconform is enabled (default: enabled)
-  - sops on PATH when --sops is enabled and the values are encrypted
-    (default: enabled)
 
 Examples:
   # Render the pnbapp in the current directory
@@ -195,9 +195,6 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	if err := helm.VerifyVersion(ctx); err != nil {
 		return err
 	}
-	if err := helm.VerifySecretsPlugin(ctx); err != nil {
-		return err
-	}
 
 	// Get absolute path of c.Path for APP_VALUES_PATH and post-renderer
 	absPath, err := filepath.Abs(c.Path)
@@ -214,6 +211,7 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	var tempFiles []string
 	var sopsRequired bool
 	var extrasDirEnabled bool
+	var sopsExtrasEnabled bool
 
 	defer func() {
 		for _, f := range tempFiles {
@@ -276,13 +274,12 @@ func (c *TemplateCmd) Run(g *Globals) error {
 		}
 
 		// Support custom migration-phase SOPS extras decryption
-		sopsExtrasEnabled := false
 		if val, ok := cfg.Extensions["x-sops-extras"]; ok {
-			if boolVal, ok := val.(bool); ok && boolVal {
+			if boolVal, ok := val.(bool); ok && boolVal && g.Sops {
 				sopsExtrasEnabled = true
 			}
 		}
-		if sopsExtrasEnabled && g.Sops {
+		if sopsExtrasEnabled {
 			args = append(args, "--post-renderer-args", "--sops-extras")
 		}
 
@@ -384,6 +381,7 @@ func (c *TemplateCmd) Run(g *Globals) error {
 			"--extras",
 		)
 		if g.Sops {
+			sopsExtrasEnabled = true
 			args = append(args, "--post-renderer-args", "--sops-extras")
 		}
 		args = append(args, "--post-renderer-args", "--namespace="+namespace)
@@ -409,6 +407,16 @@ func (c *TemplateCmd) Run(g *Globals) error {
 	if g.DryRun {
 		_, _ = fmt.Fprintf(stderr, "+ [Dryrun] helm %s\n", strings.Join(args, " "))
 		return nil
+	}
+
+	// sops and helm-secrets are only required when encrypted values or extras
+	// are actually processed with decryption enabled.
+	needSops := argsNeedSops(args)
+	if !needSops && sopsExtrasEnabled && hasSopsInExtras(c.Path) {
+		needSops = true
+	}
+	if err := verifySopsDeps(ctx, needSops); err != nil {
+		return err
 	}
 
 	colorEnabled := isColorEnabled(c.Colour, stdout)
