@@ -232,7 +232,7 @@ Commands that inspect a single pnbapp. Each subcommand takes `PATH`, the path to
 pnbapp app chart PATH
 ```
 
-Resolves the chart configured by the app's `config.yaml` (or legacy `config.sh`) and prints its original `Chart.yaml` verbatim to stdout. The file is not parsed, reformatted, or validated, so comments, key ordering, and whitespace are preserved exactly. Using `config.sh` prints a deprecation warning.
+Resolves the chart configured by the app's `config.yaml` (or legacy `config.sh`) and prints its original `Chart.yaml` verbatim to stdout. The file is not parsed, reformatted, or validated, so comments, key ordering, and whitespace are preserved exactly. Using `config.sh` prints a deprecation warning; legacy remote chart references such as `repo/chart` and `oci://` references are supported.
 
 Local charts (no `repoURL`) are read directly from the repository's `charts/` directory. Remote charts (HTTP(S) or OCI) are downloaded with `helm pull` and the top-level `Chart.yaml` is extracted verbatim from the chart archive.
 
@@ -253,7 +253,7 @@ pnbapp app chart apps/prod/myapp > /tmp/Chart.yaml
 pnbapp app images PATH
 ```
 
-Resolves the app's chart from `config.yaml` or legacy `config.sh`, renders it with `helm template` using the app's values files and Helm options, and prints a table of every container image used and where it is defined. Using `config.sh` prints a deprecation warning. Images are collected from two places:
+Resolves the app's chart from `config.yaml` or legacy `config.sh`, renders it through the same pnbapp template pipeline as `pnbapp template` (values files, SOPS handling, extras/post-renderer, namespace handling, and optional kubeconform validation), and prints a table of every container image used and where it is defined. Use `--no-kubeconform` to skip validation. Using `config.sh` prints a deprecation warning. Images are collected from two places:
 
 1. The chart's `artifacthub.io/images` annotation in `Chart.yaml`.
 2. The rendered output: every YAML document is walked recursively for `image: <string>` values.
@@ -532,7 +532,6 @@ Converts a legacy `config.sh` file into a modern, declarative `config.yaml` file
 | Legacy `config.sh` Variable | Modern `config.yaml` Property | Notes & Automated Migration Logic |
 | :--- | :--- | :--- |
 | **`CHART_NAME`** | **`chart`** | **Required**. Splits `<repo>/<chart>` to extract the clean chart name. If empty, defaults to the directory name. |
-| **`CHART_REPO`** | **`repoURL`** | **Optional**. Used directly if specified; otherwise, automatically looked up locally via `helm repo list` using the `<repo>` prefix of `CHART_NAME`. |
 | **`CHART_VERSION`** | **`targetRevision`** | **Optional**. Transferred directly. |
 | **`NAMESPACE`** | **`destNamespace`** | **Optional**. Transferred directly. |
 | **`DEPLOYMENT_NAME`** | **`releaseName`** | **Optional**. Transferred directly. |
@@ -735,7 +734,6 @@ The following are the supported variables that can be in a config.sh
 ```bash
 ADDITIONAL_ARGS="" # Additional args to be passed to helm install|template
 CHART_NAME="" # The name of the chart to be installed eg panubo/staticsite
-CHART_REPO="" # The URL of the helm repo (legacy; use repoURL in config.yaml)
 CHART_VERSION="" # The Helm chart version to install|template
 CONTEXT="" # The Kubernetes context to check before executing a helm install
 DEPLOYMENT_NAME="" # The Helm release name
@@ -747,6 +745,8 @@ NAMESPACE="" # The target namespace for the helm install
 NAMESPACE_CREATE="" # Triggers a namespace object to be injected into the helm install|template via a post render hook
 NAMESPACE_INJECT="" # Triggers metabase.namespace be added to helm install|template via a post render hook
 ```
+
+`CHART_REPO` is ignored; legacy remote charts are selected with the `<repo>/<chart>` form of `CHART_NAME` (using a local Helm repository alias). `${CHARTS_ROOT}` and `$CHARTS_ROOT` are expanded in legacy values, including `CHART_NAME`.
 
 ### Bundle config files
 

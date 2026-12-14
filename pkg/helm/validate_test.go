@@ -308,6 +308,34 @@ func TestResolveLegacyChartSource(t *testing.T) {
 			t.Errorf("unexpected source: %+v", src)
 		}
 	})
+
+	t.Run("remote repo reference", func(t *testing.T) {
+		src, err := ResolveLegacyChartSource(
+			context.Background(),
+			appDir,
+			&app.LegacyConfig{ChartName: "panubo/staticsite", ChartVersion: "1.2.3"},
+		)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if src.Local || src.Name != "panubo/staticsite" || src.Version != "1.2.3" {
+			t.Errorf("unexpected source: %+v", src)
+		}
+	})
+
+	t.Run("remote OCI reference", func(t *testing.T) {
+		src, err := ResolveLegacyChartSource(
+			context.Background(),
+			appDir,
+			&app.LegacyConfig{ChartName: "oci://registry.example.com/charts/mychart"},
+		)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if src.Local || src.Name != "oci://registry.example.com/charts/mychart" {
+			t.Errorf("unexpected source: %+v", src)
+		}
+	})
 }
 
 func containsArg(args []string, want string) bool {

@@ -201,12 +201,14 @@ Currently implemented commands:
 - `pnbapp app chart PATH` (IMPLEMENTED) — prints the resolved chart's original `Chart.yaml`
   verbatim. Local charts are read directly from disk; remote charts are downloaded with
   `helm pull` and the top-level `Chart.yaml` is extracted verbatim from the archive. Legacy
-  `config.sh` apps are supported (their chart is always local).
+  `config.sh` apps are supported, including remote chart references such as `repo/chart`
+  (using a local Helm repository alias) and `oci://` references.
 - `pnbapp app images PATH` (IMPLEMENTED) — prints a table of the container images used by the
   app and where they are defined. Images are collected from the chart's
-  `artifacthub.io/images` annotation and by rendering the app with `helm template` (using
-  the app's values files and Helm options) and recursively walking every YAML document for
-  `image: <string>` values. Legacy `config.sh` apps are supported.
+  `artifacthub.io/images` annotation and by rendering the app through the same pnbapp
+  template pipeline as `pnbapp template` (values files, SOPS, extras/post-renderer,
+  namespace handling, and optional kubeconform validation), then recursively walking every
+  YAML document for `image: <string>` values. Legacy `config.sh` apps are supported.
 
 See `cmd/app.go`, `pkg/chart/`, and `ChartSource.ReadChartYAML`; the code is the source of
 truth.

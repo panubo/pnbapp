@@ -1,17 +1,16 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"text/tabwriter"
 
 	"github.com/panubo/pnbapp/pkg/app"
 	"github.com/panubo/pnbapp/pkg/chart"
 	"github.com/panubo/pnbapp/pkg/helm"
-	"github.com/panubo/pnbapp/pkg/sys"
 )
 
 // AppCmd holds commands that inspect a single pnbapp.
@@ -113,7 +112,8 @@ func (c *AppChartCmd) Run(g *Globals) error {
 
 // AppImagesCmd implements the "app images" subcommand.
 type AppImagesCmd struct {
-	Path string `arg:"" optional:"" default:"." help:"Path to the pnbapp directory containing config.yaml or config.sh."`
+	Path        string `arg:"" optional:"" default:"."    help:"Path to the pnbapp directory containing config.yaml or config.sh."`
+	Kubeconform bool   `                   default:"true" help:"Validate the rendered YAML with kubeconform."                      name:"kubeconform" negatable:""`
 }
 
 // Help provides the long-form manual displayed on "pnbapp app images --help".
@@ -121,10 +121,11 @@ func (c *AppImagesCmd) Help() string {
 	return `Description:
   Prints a table of the container images used by an app and where each image
   is defined. The app's configured chart is resolved from config.yaml or
-  legacy config.sh and rendered with helm template using the app's values
-  files and Helm options. Using config.sh emits a deprecation warning:
-  support for config.sh will be dropped in a future release. Images are
-  collected from two sources:
+  legacy config.sh and rendered through the same pnbapp template pipeline as
+  "pnbapp template" (values files, SOPS handling, extras/post-renderer,
+  namespace handling, and optional kubeconform validation). Using config.sh
+  emits a deprecation warning: support for config.sh will be dropped in a
+  future release. Images are collected from two sources:
 
     1. The chart's Chart.yaml artifacthub.io/images annotation.
     2. The rendered output: every YAML document is walked recursively looking
@@ -136,7 +137,9 @@ func (c *AppImagesCmd) Help() string {
 
 Prerequisites:
   - helm v3 on PATH (validated at start; Helm v4 is not supported)
-  - helm 'secrets' plugin when encrypted values are used and --sops is enabled
+  - helm 'secrets' plugin (validated by the template pipeline)
+  - kubeconform on PATH when --kubeconform is enabled (default: enabled)
+  - sops on PATH when encrypted values are used and --sops is enabled
 
 Examples:
   # List images used by the app in the current directory
@@ -177,31 +180,24 @@ func (c *AppImagesCmd) Run(g *Globals) error {
 		return err
 	}
 
-	if err := helm.VerifyVersion(ctx); err != nil {
-		return err
+	// Render through the pnbapp template pipeline (the same path used by
+	// diff) so values, SOPS, extras/post-renderer, namespace handling, and
+	// kubeconform behave exactly as they do for "pnbapp template".
+	var rendered bytes.Buffer
+	templateGlobals := *g
+	templateGlobals.Stdout = &rendered
+	templateCmd := &TemplateCmd{
+		Path:        c.Path,
+		Kubeconform: c.Kubeconform,
 	}
-
-	args, tempFiles, err := cfg.buildTemplateArgs(ctx, g)
-	if err != nil {
-		return fmt.Errorf("failed to build helm template arguments: %w", err)
+	if err := templateCmd.Run(&templateGlobals); err != nil {
+		return fmt.Errorf("failed to render app: %w", err)
 	}
-	defer func() {
-		for _, path := range tempFiles {
-			_ = os.Remove(path)
-		}
-	}()
-
 	if g.DryRun {
-		_, _ = fmt.Fprintf(stderr, "+ [Dryrun] helm %s\n", strings.Join(args, " "))
 		return nil
 	}
 
-	rendered, err := sys.Runner.Run(ctx, "helm", args...)
-	if err != nil {
-		return fmt.Errorf("helm template failed: %w", err)
-	}
-
-	renderedImages, err := chart.ImagesFromManifests(rendered)
+	renderedImages, err := chart.ImagesFromManifests(rendered.Bytes())
 	if err != nil {
 		return err
 	}
@@ -223,23 +219,6 @@ func (c appConfig) resolveChartSource(ctx context.Context) (helm.ChartSource, er
 		return helm.ResolveLegacyChartSource(ctx, c.Dir, c.Legacy)
 	}
 	return helm.ResolveChartSource(ctx, c.Dir, c.Modern)
-}
-
-func (c appConfig) buildTemplateArgs(
-	ctx context.Context,
-	g *Globals,
-) ([]string, []string, error) {
-	if c.Legacy != nil {
-		args, tempFiles, _, err := helm.BuildLegacyTemplateArgs(
-			ctx, c.Dir, c.Legacy, g.KubeVersion, g.Sops,
-		)
-		return args, tempFiles, err
-	}
-
-	args, tempFiles, _, err := helm.BuildTemplateArgs(
-		ctx, c.Dir, c.Modern, g.KubeVersion, g.Sops,
-	)
-	return args, tempFiles, err
 }
 
 // readAppConfig resolves a pnbapp directory and reads its config.yaml or
