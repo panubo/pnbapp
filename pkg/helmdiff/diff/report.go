@@ -27,6 +27,7 @@ type Report struct {
 	Entries     []ReportEntry
 	mode        string
 	findRenames float32
+	compact     int
 }
 
 // ReportEntry to store changes between releases
@@ -189,6 +190,10 @@ func printDiffReport(r *Report, to io.Writer) {
 			entry.Key,
 			r.format.changestyles[entry.ChangeType].message,
 		)
+		if r.compact > 0 {
+			printCompactDiffRecords(entry, r.compact, to)
+			continue
+		}
 		printDiffRecords(entry.SuppressedKinds, entry.Kind, entry.Context, entry.Diffs, to)
 	}
 }
