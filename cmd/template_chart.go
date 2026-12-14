@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/panubo/pnbapp/pkg/filter"
@@ -55,18 +54,9 @@ func (c *TemplateCmd) runChartMode(g *Globals) error {
 	chartPath := c.Rest[0]
 
 	// Verify target directory exists and is a chart
-	info, err := os.Stat(chartPath)
+	absPath, err := helm.LocalChartPath(chartPath)
 	if err != nil {
-		return fmt.Errorf("failed to access path %s: %w", chartPath, err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("path %s is not a directory", chartPath)
-	}
-	if _, err := os.Stat(filepath.Join(chartPath, "Chart.yaml")); err != nil {
-		return fmt.Errorf(
-			"path %s does not appear to be a Helm chart (no Chart.yaml found)",
-			chartPath,
-		)
+		return err
 	}
 
 	// Parse filter flags up front so invalid constraint syntax fails fast,
@@ -92,33 +82,14 @@ func (c *TemplateCmd) runChartMode(g *Globals) error {
 		return err
 	}
 
-	absPath, err := filepath.Abs(chartPath)
-	if err != nil {
-		return fmt.Errorf("failed to get absolute path for %s: %w", chartPath, err)
-	}
-
 	// Build helm arguments. Release name defaults to the chart directory base
 	// name (overridable by the user via --name after --).
-	args := []string{
-		"template",
-		"--skip-tests",
-		"--devel",
+	args, err := helm.BuildChartTemplateArgs(
+		absPath, g.KubeVersion, c.Debug, g.Passthrough,
+	)
+	if err != nil {
+		return err
 	}
-	if g.KubeVersion != "" {
-		args = append(args, "--kube-version", g.KubeVersion)
-	}
-	for _, api := range helm.DefaultAPIVersions {
-		args = append(args, "--api-versions", api)
-	}
-	args = append(args, filepath.Base(absPath), absPath)
-
-	if c.Debug {
-		args = append(args, "--debug")
-	}
-
-	// User-supplied helm arguments (everything after --) are appended last so
-	// they can override the defaults above.
-	args = append(args, g.Passthrough...)
 
 	if g.DryRun {
 		_, _ = fmt.Fprintf(stderr, "+ [Dryrun] helm %s\n", strings.Join(args, " "))

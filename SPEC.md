@@ -187,19 +187,43 @@ lazily when SOPS processing is needed, with clear error messages.
 - Multiple source dirs / `--exclude` patterns on push.
 - Native Go OCI client (oras-go / go-containerregistry) to drop the oras system dep.
 
-### 3. `pnbapp app` command group (NOT IMPLEMENTED — design placeholder)
+### 3. `pnbapp app` command group (PARTIALLY IMPLEMENTED)
 
-A new top-level group, `pnbapp app <subcommand> <path>`, bundles commands that operate on
-the `config.yaml` of a pnbapp. Each subcommand takes the path to the target pnbapp
-directory, e.g.:
+A top-level group, `pnbapp app <subcommand> [path]`, for commands that inspect or modify a
+single pnbapp. Each command takes the path to a pnbapp directory containing `config.yaml` or
+legacy `config.sh` (default: the current directory), using the same path/config discovery as
+`pnbapp template`, and resolves the chart configured by that app. When `config.sh` is used,
+the implemented app commands print a deprecation warning that support for `config.sh` will be
+dropped in a future release.
 
-```bash
-pnbapp app autosync disable apps/mycluster/myapps/myapp
-```
+Currently implemented commands:
 
-Planned subcommands:
+- `pnbapp app chart PATH` (IMPLEMENTED) — prints the resolved chart's original `Chart.yaml`
+  verbatim. Local charts are read directly from disk; remote charts are downloaded with
+  `helm pull` and the top-level `Chart.yaml` is extracted verbatim from the archive. Legacy
+  `config.sh` apps are supported, including remote chart references such as `repo/chart`
+  (using a local Helm repository alias) and `oci://` references.
+- `pnbapp app images PATH` (IMPLEMENTED) — prints a table of the container images used by the
+  app and where they are defined. Images are collected from the chart's
+  `artifacthub.io/images` annotation and by rendering the app through the same pnbapp
+  template pipeline as `pnbapp template` (values files, SOPS, extras/post-renderer,
+  namespace handling, and optional kubeconform validation), then recursively walking every
+  YAML document for `image: <string>` values. Legacy `config.sh` apps are supported.
+  `--output table|json|yaml` selects the output format. Structured output uses schema
+  version 1 and reports app/repo/config metadata, chart metadata and source details,
+  release name/namespace, images grouped by reference with structured sources, and empty
+  warnings/errors arrays for successful runs.
+
+See `cmd/app.go`, `cmd/app_images_output.go`, `pkg/chart/`, and
+`ChartSource.ReadChartYAML`; the code is the source of truth.
+
+Planned subcommands (config.yaml-oriented):
 - `pnbapp app autosync <enable|disable> PATH` — adds or removes `autosync: false` from the
-  target pnbapp's `config.yaml` (replaces the earlier standalone `pnbapp autosync` idea).
+  target pnbapp's `config.yaml` (replaces the earlier standalone `pnbapp autosync` idea), e.g.:
+
+  ```bash
+  pnbapp app autosync disable apps/mycluster/myapps/myapp
+  ```
 
 TODO: Consider moving `pnbapp validate` under this group as well, since it also operates on a
 single pnbapp's `config.yaml` — i.e. `pnbapp app validate PATH`. Any future single-app commands
