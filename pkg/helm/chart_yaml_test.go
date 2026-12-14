@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,6 +66,15 @@ func TestChartSourceReadChartYAMLLocal(t *testing.T) {
 	}
 }
 
+func TestChartSourceReadChartYAMLLocalMissing(t *testing.T) {
+	chartDir := t.TempDir()
+
+	_, err := ChartSource{Local: true, Path: chartDir}.ReadChartYAML(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "failed to read Chart.yaml for local chart") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestChartSourceReadChartYAMLRemote(t *testing.T) {
 	content := "# original\napiVersion: v2\nname: mychart\nversion: 1.2.3\n"
 	runner := testutil.NewStubRunner(t).On("helm", func(args ...string) ([]byte, error) {
@@ -120,6 +130,33 @@ func TestChartSourceReadChartYAMLRemoteHeadOmitsVersion(t *testing.T) {
 	}
 	if hasArg(call.Args, "--version") {
 		t.Errorf("did not expect --version for HEAD, got %v", call.Args)
+	}
+}
+
+func TestChartSourceReadChartYAMLArchiveWithoutChartYAML(t *testing.T) {
+	testutil.NewStubRunner(t).On("helm", func(args ...string) ([]byte, error) {
+		writeChartArchive(t, argAfter(args, "--destination"), "mychart-1.2.3.tgz", []archiveEntry{
+			{name: "mychart/README.md", content: "# chart\n"},
+			{name: "mychart/charts/subchart/Chart.yaml", content: "name: subchart\n"},
+		})
+		return nil, nil
+	}, "pull")
+
+	_, err := (ChartSource{Name: "mychart"}).ReadChartYAML(context.Background())
+	if err == nil ||
+		!strings.Contains(err.Error(), "chart archive does not contain a top-level Chart.yaml") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestChartSourceReadChartYAMLPullFailure(t *testing.T) {
+	testutil.NewStubRunner(t).On("helm", func(...string) ([]byte, error) {
+		return nil, errors.New("pull failed")
+	}, "pull")
+
+	_, err := (ChartSource{Name: "mychart"}).ReadChartYAML(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "failed to pull chart") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

@@ -757,7 +757,7 @@ NAMESPACE_CREATE="" # Triggers a namespace object to be injected into the helm i
 NAMESPACE_INJECT="" # Triggers metabase.namespace be added to helm install|template via a post render hook
 ```
 
-`CHART_REPO` is ignored; legacy remote charts are selected with the `<repo>/<chart>` form of `CHART_NAME` (using a local Helm repository alias). `${CHARTS_ROOT}` and `$CHARTS_ROOT` are expanded in legacy values, including `CHART_NAME`.
+`CHART_REPO` is ignored; legacy remote charts are selected with the `<repo>/<chart>` form of `CHART_NAME` (using a local Helm repository alias). `${CHARTS_ROOT}` and `$CHARTS_ROOT` are expanded in legacy values, including `CHART_NAME`. Local relative chart paths in `CHART_NAME` are resolved from the app directory (the directory containing `config.sh`), not the current working directory.
 
 ### Bundle config files
 

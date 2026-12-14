@@ -540,7 +540,51 @@ func TestBuildLegacyTemplateArgs(t *testing.T) {
 	assertSubsequence(t, args, "--version", "2.0.0")
 	assertSubsequence(t, args, "--api-versions", "monitoring.coreos.com/v1")
 	assertSubsequence(t, args, "custom-deployment")
-	assertSubsequence(t, args, "custom-chart-name")
+	assertSubsequence(
+		t,
+		args,
+		filepath.Join("/my/git/repo/apps/prod/testapp", "custom-chart-name"),
+	)
+}
+
+func TestBuildLegacyTemplateArgs_RelativeChartPath(t *testing.T) {
+	testutil.NewStubRunner(t).
+		On("git", func(...string) ([]byte, error) { return []byte("/my/git/repo"), nil },
+			"rev-parse", "--show-toplevel")
+
+	appDir := "/my/git/repo/apps/myapp"
+	args, _, _, err := BuildLegacyTemplateArgs(
+		context.Background(),
+		appDir,
+		&app.LegacyConfig{ChartName: "../../charts/mychart"},
+		"1.34",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	want := filepath.Clean(filepath.Join(appDir, "../../charts/mychart"))
+	assertSubsequence(t, args, want)
+}
+
+func TestBuildLegacyTemplateArgs_RemoteChartReference(t *testing.T) {
+	testutil.NewStubRunner(t).
+		On("git", func(...string) ([]byte, error) { return []byte("/my/git/repo"), nil },
+			"rev-parse", "--show-toplevel")
+
+	args, _, _, err := BuildLegacyTemplateArgs(
+		context.Background(),
+		"/my/git/repo/apps/myapp",
+		&app.LegacyConfig{ChartName: "panubo/staticsite"},
+		"1.34",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	assertSubsequence(t, args, "panubo/staticsite")
 }
 
 func TestBuildLegacyTemplateArgs_Defaults(t *testing.T) {

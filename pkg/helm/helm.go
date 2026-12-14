@@ -358,12 +358,13 @@ func BuildTemplateArgs(
 	return args, tempFiles, sopsRequired, nil
 }
 
-// legacyChartPath returns the local chart path used by a legacy config.sh.
-// An explicit CHART_NAME wins; otherwise the chart defaults to
+// legacyChartPath returns the chart reference used by a legacy config.sh.
+// An explicit local CHART_NAME wins (with relative paths resolved against the
+// app directory); otherwise the chart defaults to
 // <repo>/charts/<app-directory-name>, matching the historical behaviour.
 func legacyChartPath(repoDir, appDir string, cfg *app.LegacyConfig) (string, error) {
 	if cfg.ChartName != "" {
-		return cfg.ChartName, nil
+		return resolveLegacyChartPath(appDir, cfg.ChartName)
 	}
 
 	absAppDir, err := filepath.Abs(appDir)
@@ -373,11 +374,29 @@ func legacyChartPath(repoDir, appDir string, cfg *app.LegacyConfig) (string, err
 	return filepath.Join(repoDir, "charts", filepath.Base(absAppDir)), nil
 }
 
+// resolveLegacyChartPath resolves a legacy CHART_NAME reference. Local relative
+// paths are resolved against the app directory so behaviour does not depend on
+// the process working directory. Remote references are returned unchanged.
+func resolveLegacyChartPath(appDir, ref string) (string, error) {
+	if !isLocalLegacyChartReference(appDir, ref) {
+		return ref, nil
+	}
+	if filepath.IsAbs(ref) {
+		return filepath.Clean(ref), nil
+	}
+
+	absAppDir, err := filepath.Abs(appDir)
+	if err != nil {
+		return "", fmt.Errorf("failed to get absolute path of %s: %w", appDir, err)
+	}
+	return filepath.Clean(filepath.Join(absAppDir, ref)), nil
+}
+
 // isLocalLegacyChartReference reports whether a legacy CHART_NAME value refers
 // to a local chart path rather than a remote Helm reference. Legacy config.sh
 // passes CHART_NAME straight to Helm, so repo/chart references (using a local
 // Helm repository alias), OCI references, and chart URLs are all supported.
-func isLocalLegacyChartReference(ref string) bool {
+func isLocalLegacyChartReference(appDir, ref string) bool {
 	lower := strings.ToLower(ref)
 	if strings.HasPrefix(lower, "oci://") ||
 		strings.HasPrefix(lower, "http://") ||
@@ -385,25 +404,24 @@ func isLocalLegacyChartReference(ref string) bool {
 		return false
 	}
 
-	if filepath.IsAbs(ref) || strings.HasPrefix(ref, ".") {
+	if filepath.IsAbs(ref) || strings.HasPrefix(ref, ".") || !strings.Contains(ref, "/") {
 		return true
 	}
 
-	info, err := os.Stat(ref)
+	info, err := os.Stat(filepath.Join(appDir, ref))
 	return err == nil && info.IsDir()
 }
 
 // ResolveLegacyChartSource resolves the chart configured by a legacy config.sh.
 // An empty CHART_NAME defaults to the local <repo>/charts/<app-directory-name>.
-// Non-empty values follow Helm's chart-reference semantics: existing local
-// paths are local charts, while repo/chart references, OCI references, and
-// chart URLs are remote charts.
+// Local relative paths are resolved against the app directory; repo/chart
+// references, OCI references, and chart URLs remain remote charts.
 func ResolveLegacyChartSource(
 	ctx context.Context,
 	appDir string,
 	cfg *app.LegacyConfig,
 ) (ChartSource, error) {
-	if cfg.ChartName != "" && !isLocalLegacyChartReference(cfg.ChartName) {
+	if cfg.ChartName != "" && !isLocalLegacyChartReference(appDir, cfg.ChartName) {
 		return ChartSource{
 			Name:    cfg.ChartName,
 			Version: cfg.ChartVersion,

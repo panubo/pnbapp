@@ -72,7 +72,7 @@ annotations:
 		}
 	})
 
-	t.Run("invalid annotation", func(t *testing.T) {
+	t.Run("different format", func(t *testing.T) {
 		chartYAML := `apiVersion: v2
 name: mychart
 version: 0.1.0
@@ -81,6 +81,51 @@ annotations:
 `
 		_, err := AnnotationImagesFromYAML([]byte(chartYAML))
 		if err == nil || !strings.Contains(err.Error(), "expected a YAML list") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("mapping instead of list", func(t *testing.T) {
+		chartYAML := `apiVersion: v2
+name: mychart
+version: 0.1.0
+annotations:
+  artifacthub.io/images: |
+    name: privatebin
+    image: privatebin/nginx-fpm-alpine:2.1.1
+`
+		_, err := AnnotationImagesFromYAML([]byte(chartYAML))
+		if err == nil || !strings.Contains(err.Error(), "expected a YAML list") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("malformed annotation YAML", func(t *testing.T) {
+		chartYAML := `apiVersion: v2
+name: mychart
+version: 0.1.0
+annotations:
+  artifacthub.io/images: |
+    - name: privatebin
+      image: [unterminated
+`
+		_, err := AnnotationImagesFromYAML([]byte(chartYAML))
+		if err == nil || !strings.Contains(err.Error(), "failed to parse Chart.yaml annotation") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("non-string annotation value", func(t *testing.T) {
+		chartYAML := `apiVersion: v2
+name: mychart
+version: 0.1.0
+annotations:
+  artifacthub.io/images:
+    - name: privatebin
+      image: privatebin/nginx-fpm-alpine:2.1.1
+`
+		_, err := AnnotationImagesFromYAML([]byte(chartYAML))
+		if err == nil || !strings.Contains(err.Error(), "failed to parse Chart.yaml") {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})

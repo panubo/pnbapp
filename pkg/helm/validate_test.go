@@ -309,6 +309,21 @@ func TestResolveLegacyChartSource(t *testing.T) {
 		}
 	})
 
+	t.Run("relative local chart path", func(t *testing.T) {
+		src, err := ResolveLegacyChartSource(
+			context.Background(),
+			appDir,
+			&app.LegacyConfig{ChartName: "../../charts/mychart"},
+		)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := filepath.Clean(filepath.Join(appDir, "../../charts/mychart"))
+		if !src.Local || src.Path != want {
+			t.Errorf("unexpected source: %+v", src)
+		}
+	})
+
 	t.Run("remote repo reference", func(t *testing.T) {
 		src, err := ResolveLegacyChartSource(
 			context.Background(),

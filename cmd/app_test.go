@@ -242,6 +242,118 @@ func TestAppChartLegacyChartsRoot(t *testing.T) {
 	}
 }
 
+func TestAppChartLegacyRelativeChartPath(t *testing.T) {
+	repoDir := t.TempDir()
+	appDir := filepath.Join(repoDir, "apps", "myapp")
+	writeTestFile(
+		t,
+		filepath.Join(appDir, "config.sh"),
+		"CHART_NAME=\"../../charts/vendor-chart\"\n",
+	)
+
+	content := "# relative chart\napiVersion: v2\nname: vendor-chart\nversion: 1.2.3\n"
+	writeTestFile(t, filepath.Join(repoDir, "charts", "vendor-chart", "Chart.yaml"), content)
+
+	testutil.NewStubRunner(t).On("git", func(...string) ([]byte, error) {
+		return []byte(repoDir), nil
+	}, "rev-parse", "--show-toplevel")
+
+	var stdout, stderr bytes.Buffer
+	cmd := &AppChartCmd{Path: appDir}
+	if err := cmd.Run(&Globals{Stdout: &stdout, Stderr: &stderr}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stdout.String() != content {
+		t.Errorf("expected verbatim Chart.yaml;\n got: %q\nwant: %q", stdout.String(), content)
+	}
+	if !strings.Contains(stderr.String(), "Support for config.sh will be dropped") {
+		t.Errorf("expected config.sh deprecation warning, got: %q", stderr.String())
+	}
+}
+
+func TestAppChartMissingChartYAML(t *testing.T) {
+	repoDir := t.TempDir()
+	appDir := filepath.Join(repoDir, "apps", "myapp")
+	writeTestFile(t, filepath.Join(appDir, "config.yaml"), "chart: mychart\n")
+	if err := os.MkdirAll(filepath.Join(repoDir, "charts", "mychart"), 0o750); err != nil {
+		t.Fatalf("failed to create chart dir: %v", err)
+	}
+
+	testutil.NewStubRunner(t).On("git", func(...string) ([]byte, error) {
+		return []byte(repoDir), nil
+	}, "rev-parse", "--show-toplevel")
+
+	cmd := &AppChartCmd{Path: appDir}
+	err := cmd.Run(&Globals{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "failed to read Chart.yaml for local chart") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestAppChartMalformedChartYAMLIsReturnedVerbatim(t *testing.T) {
+	content := "apiVersion: v2\nname: [unterminated\n"
+	repoDir, appDir := newLocalTestApp(t, content)
+
+	testutil.NewStubRunner(t).On("git", func(...string) ([]byte, error) {
+		return []byte(repoDir), nil
+	}, "rev-parse", "--show-toplevel")
+
+	var stdout, stderr bytes.Buffer
+	cmd := &AppChartCmd{Path: appDir}
+	if err := cmd.Run(&Globals{Stdout: &stdout, Stderr: &stderr}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stdout.String() != content {
+		t.Errorf("expected verbatim Chart.yaml;\n got: %q\nwant: %q", stdout.String(), content)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("expected no warning, got: %q", stderr.String())
+	}
+}
+
+func TestAppImagesMissingChartYAML(t *testing.T) {
+	repoDir := t.TempDir()
+	appDir := filepath.Join(repoDir, "apps", "myapp")
+	writeTestFile(t, filepath.Join(appDir, "config.yaml"), "chart: mychart\n")
+	if err := os.MkdirAll(filepath.Join(repoDir, "charts", "mychart"), 0o750); err != nil {
+		t.Fatalf("failed to create chart dir: %v", err)
+	}
+
+	testutil.NewStubRunner(t).On("git", func(...string) ([]byte, error) {
+		return []byte(repoDir), nil
+	}, "rev-parse", "--show-toplevel")
+
+	cmd := &AppImagesCmd{Path: appDir, Kubeconform: false}
+	err := cmd.Run(&Globals{KubeVersion: "1.34", Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "failed to read Chart.yaml for local chart") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestAppImagesMalformedChartYAML(t *testing.T) {
+	repoDir, appDir := newLocalTestApp(t, "apiVersion: v2\nname: [unterminated\n")
+	testutil.NewStubRunner(t).On("git", func(...string) ([]byte, error) {
+		return []byte(repoDir), nil
+	}, "rev-parse", "--show-toplevel")
+
+	var stdout, stderr bytes.Buffer
+	cmd := &AppImagesCmd{Path: appDir, Kubeconform: false}
+	err := cmd.Run(&Globals{
+		KubeVersion: "1.34",
+		Stdout:      &stdout,
+		Stderr:      &stderr,
+	})
+	if err == nil || !strings.Contains(err.Error(), "failed to parse Chart.yaml") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("expected no stdout on Chart.yaml error, got: %q", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("expected no warning on Chart.yaml error, got: %q", stderr.String())
+	}
+}
+
 func TestAppImages(t *testing.T) {
 	chartYAML := `apiVersion: v2
 name: mychart
@@ -615,6 +727,64 @@ spec:
 	}
 }
 
+func TestAppImagesLegacyRelativeChartPath(t *testing.T) {
+	repoDir := t.TempDir()
+	appDir := filepath.Join(repoDir, "apps", "myapp")
+	writeTestFile(
+		t,
+		filepath.Join(appDir, "config.sh"),
+		"CHART_NAME=\"../../charts/vendor-chart\"\nCHART_VERSION=1.2.3\n",
+	)
+
+	chartYAML := `apiVersion: v2
+name: vendor-chart
+version: 1.2.3
+annotations:
+  artifacthub.io/images: |
+    - name: relative
+      image: example/relative:1.2.3
+`
+	writeTestFile(t, filepath.Join(repoDir, "charts", "vendor-chart", "Chart.yaml"), chartYAML)
+
+	rendered := `apiVersion: v1
+kind: Pod
+metadata:
+  name: relative
+spec:
+  containers:
+    - image: example/relative:1.2.3
+`
+
+	runner := testutil.NewStubRunner(t).HelmGitDefaults(repoDir, "apps/myapp/")
+	helmTemplateStream(runner, rendered)
+
+	var stdout, stderr bytes.Buffer
+	cmd := &AppImagesCmd{Path: appDir, Kubeconform: false}
+	if err := cmd.Run(&Globals{
+		KubeVersion: "1.34",
+		Stdout:      &stdout,
+		Stderr:      &stderr,
+	}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !strings.Contains(stderr.String(), "Support for config.sh will be dropped") {
+		t.Errorf("expected config.sh deprecation warning, got: %q", stderr.String())
+	}
+	if output := stdout.String(); !strings.Contains(output, "rendered manifest #1 (Pod/relative)") {
+		t.Errorf("output missing rendered image source:\n%s", output)
+	}
+
+	call, ok := runner.CallMatching("helm", "template")
+	if !ok {
+		t.Fatalf("expected helm template call, got %+v", runner.Calls)
+	}
+	wantChartPath := filepath.Clean(filepath.Join(appDir, "../../charts/vendor-chart"))
+	if !contains(call.Args, wantChartPath) {
+		t.Errorf("expected relative chart path %q in helm args: %v", wantChartPath, call.Args)
+	}
+}
+
 func TestAppImagesLegacyRemoteChart(t *testing.T) {
 	repoDir := t.TempDir()
 	appDir := filepath.Join(repoDir, "apps", "myapp")
@@ -688,17 +858,52 @@ func TestAppImagesNoImages(t *testing.T) {
 		"---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cfg\n",
 	)
 
-	var stdout bytes.Buffer
+	var stdout, stderr bytes.Buffer
 	cmd := &AppImagesCmd{Path: appDir, Kubeconform: false}
 	if err := cmd.Run(&Globals{
 		KubeVersion: "1.34",
 		Stdout:      &stdout,
-		Stderr:      io.Discard,
+		Stderr:      &stderr,
 	}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if output := stdout.String(); output != "IMAGE  SOURCE\n" {
 		t.Errorf("unexpected output for app without images: %q", output)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("missing annotation should not warn, got: %q", stderr.String())
+	}
+}
+
+func TestAppImagesMalformedImagesAnnotation(t *testing.T) {
+	chartYAML := `apiVersion: v2
+name: mychart
+version: 0.1.0
+annotations:
+  artifacthub.io/images: |
+    - name: privatebin
+      image: [unterminated
+`
+	repoDir, appDir := newLocalTestApp(t, chartYAML)
+	testutil.NewStubRunner(t).On("git", func(...string) ([]byte, error) {
+		return []byte(repoDir), nil
+	}, "rev-parse", "--show-toplevel")
+
+	var stdout, stderr bytes.Buffer
+	cmd := &AppImagesCmd{Path: appDir, Kubeconform: false}
+	err := cmd.Run(&Globals{
+		KubeVersion: "1.34",
+		Stdout:      &stdout,
+		Stderr:      &stderr,
+	})
+	if err == nil || !strings.Contains(err.Error(), "failed to parse Chart.yaml annotation") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("expected no stdout on annotation error, got: %q", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("expected no warning on annotation error, got: %q", stderr.String())
 	}
 }
 
