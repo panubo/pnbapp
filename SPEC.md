@@ -209,9 +209,13 @@ Currently implemented commands:
   template pipeline as `pnbapp template` (values files, SOPS, extras/post-renderer,
   namespace handling, and optional kubeconform validation), then recursively walking every
   YAML document for `image: <string>` values. Legacy `config.sh` apps are supported.
+  `--output table|json|yaml` selects the output format. Structured output uses schema
+  version 1 and reports app/repo/config metadata, chart metadata and source details,
+  release name/namespace, images grouped by reference with structured sources, and empty
+  warnings/errors arrays for successful runs.
 
-See `cmd/app.go`, `pkg/chart/`, and `ChartSource.ReadChartYAML`; the code is the source of
-truth.
+See `cmd/app.go`, `cmd/app_images_output.go`, `pkg/chart/`, and
+`ChartSource.ReadChartYAML`; the code is the source of truth.
 
 Planned subcommands (config.yaml-oriented):
 - `pnbapp app autosync <enable|disable> PATH` — adds or removes `autosync: false` from the

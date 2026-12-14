@@ -112,8 +112,9 @@ func (c *AppChartCmd) Run(g *Globals) error {
 
 // AppImagesCmd implements the "app images" subcommand.
 type AppImagesCmd struct {
-	Path        string `arg:"" optional:"" default:"."    help:"Path to the pnbapp directory containing config.yaml or config.sh."`
-	Kubeconform bool   `                   default:"true" help:"Validate the rendered YAML with kubeconform."                      name:"kubeconform" negatable:""`
+	Path        string `arg:"" optional:"" default:"."     help:"Path to the pnbapp directory containing config.yaml or config.sh."`
+	Kubeconform bool   `                   default:"true"  help:"Validate the rendered YAML with kubeconform."                      name:"kubeconform" negatable:""`
+	Output      string `                   default:"table" help:"Output format: table, json, or yaml."                              name:"output"                   enum:"table,json,yaml" short:"o"`
 }
 
 // Help provides the long-form manual displayed on "pnbapp app images --help".
@@ -131,9 +132,11 @@ func (c *AppImagesCmd) Help() string {
     2. The rendered output: every YAML document is walked recursively looking
        for "image: <string>".
 
-  The table has two columns: IMAGE and SOURCE. SOURCE names the Chart.yaml
-  annotation entry or the rendered Kubernetes resource (kind/name) where the
-  image reference was found.
+  The default table output has two columns: IMAGE and SOURCE. SOURCE names the
+  Chart.yaml annotation entry or the rendered Kubernetes resource (kind/name)
+  where the image reference was found. --output json or --output yaml emits a
+  structured report (schemaVersion 1) containing app and chart metadata,
+  grouped image sources, and empty warnings/errors arrays.
 
 Prerequisites:
   - helm v3 on PATH (validated at start; Helm v4 is not supported)
@@ -179,6 +182,10 @@ func (c *AppImagesCmd) Run(g *Globals) error {
 	if err != nil {
 		return err
 	}
+	metadata, err := chart.MetadataFromYAML(chartYAML)
+	if err != nil {
+		return err
+	}
 
 	// Render through the pnbapp template pipeline (the same path used by
 	// diff) so values, SOPS, extras/post-renderer, namespace handling, and
@@ -202,16 +209,21 @@ func (c *AppImagesCmd) Run(g *Globals) error {
 		return err
 	}
 
-	images := uniqueImageUses(append(annotationImages, renderedImages...))
+	images := chart.MergeImages(annotationImages, renderedImages)
+	if c.Output == "json" || c.Output == "yaml" {
+		return writeStructuredAppImages(ctx, stdout, cfg, src, metadata, images, c.Output)
+	}
 	return writeImageTable(stdout, images)
 }
 
 // appConfig holds either a modern config.yaml or a legacy config.sh for an
 // app. Exactly one of Modern and Legacy is set.
 type appConfig struct {
-	Dir    string
-	Modern *app.Config
-	Legacy *app.LegacyConfig
+	Dir        string
+	ConfigPath string
+	ConfigType string
+	Modern     *app.Config
+	Legacy     *app.LegacyConfig
 }
 
 func (c appConfig) resolveChartSource(ctx context.Context) (helm.ChartSource, error) {
@@ -239,7 +251,12 @@ func readAppConfig(targetPath string, stderr io.Writer) (appConfig, error) {
 		if err := cfg.Validate(); err != nil {
 			return appConfig{}, fmt.Errorf("config validation failed: %w", err)
 		}
-		return appConfig{Dir: resolved.Dir, Modern: cfg}, nil
+		return appConfig{
+			Dir:        resolved.Dir,
+			ConfigPath: resolved.YAMLPath,
+			ConfigType: "yaml",
+			Modern:     cfg,
+		}, nil
 	}
 
 	_, _ = fmt.Fprintln(
@@ -250,36 +267,24 @@ func readAppConfig(targetPath string, stderr io.Writer) (appConfig, error) {
 	if err != nil {
 		return appConfig{}, fmt.Errorf("failed to parse legacy config: %w", err)
 	}
-	return appConfig{Dir: resolved.Dir, Legacy: legacyCfg}, nil
+	return appConfig{
+		Dir:        resolved.Dir,
+		ConfigPath: resolved.ShellPath,
+		ConfigType: "shell",
+		Legacy:     legacyCfg,
+	}, nil
 }
 
-func uniqueImageUses(images []chart.ImageUse) []chart.ImageUse {
-	type key struct {
-		image  string
-		source string
-	}
-
-	seen := make(map[key]bool, len(images))
-	unique := make([]chart.ImageUse, 0, len(images))
-	for _, image := range images {
-		k := key{image: image.Image, source: image.Source}
-		if seen[k] {
-			continue
-		}
-		seen[k] = true
-		unique = append(unique, image)
-	}
-	return unique
-}
-
-func writeImageTable(w io.Writer, images []chart.ImageUse) error {
+func writeImageTable(w io.Writer, images []chart.Image) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	if _, err := fmt.Fprintln(tw, "IMAGE\tSOURCE"); err != nil {
 		return err
 	}
 	for _, image := range images {
-		if _, err := fmt.Fprintf(tw, "%s\t%s\n", image.Image, image.Source); err != nil {
-			return err
+		for _, source := range image.Sources {
+			if _, err := fmt.Fprintf(tw, "%s\t%s\n", image.Image, source.String()); err != nil {
+				return err
+			}
 		}
 	}
 	return tw.Flush()

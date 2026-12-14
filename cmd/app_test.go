@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/panubo/pnbapp/internal/testutil"
+	"gopkg.in/yaml.v3"
 )
 
 func writeTestFile(t *testing.T, path, content string) {
@@ -328,9 +330,161 @@ spec:
 		}
 	}
 
-	// The duplicate image in the same rendered resource is collapsed.
-	if got := strings.Count(output, "rendered manifest #1 (Deployment/privatebin)"); got != 1 {
-		t.Errorf("expected duplicate image to be collapsed, got %d occurrences:\n%s", got, output)
+	// Both containers in the Deployment use the same image, but they are
+	// distinct sources and therefore produce two rows in the table.
+	if got := strings.Count(output, "rendered manifest #1 (Deployment/privatebin)"); got != 2 {
+		t.Errorf("expected two container sources, got %d occurrences:\n%s", got, output)
+	}
+}
+
+type appImagesReportTest struct {
+	SchemaVersion int `json:"schemaVersion" yaml:"schemaVersion"`
+	App           struct {
+		Path         string `json:"path"         yaml:"path"`
+		AbsolutePath string `json:"absolutePath" yaml:"absolutePath"`
+		RepoRoot     string `json:"repoRoot"     yaml:"repoRoot"`
+		ConfigFile   string `json:"configFile"   yaml:"configFile"`
+		ConfigType   string `json:"configType"   yaml:"configType"`
+	} `json:"app"           yaml:"app"`
+	Chart struct {
+		Name        string `json:"name"        yaml:"name"`
+		Version     string `json:"version"     yaml:"version"`
+		SourceType  string `json:"sourceType"  yaml:"sourceType"`
+		Repository  string `json:"repository"  yaml:"repository"`
+		Reference   string `json:"reference"   yaml:"reference"`
+		ReleaseName string `json:"releaseName" yaml:"releaseName"`
+		Namespace   string `json:"namespace"   yaml:"namespace"`
+	} `json:"chart"         yaml:"chart"`
+	Images []struct {
+		Image   string `json:"image" yaml:"image"`
+		Sources []struct {
+			Type          string  `json:"type"          yaml:"type"`
+			Annotation    string  `json:"annotation"    yaml:"annotation"`
+			EntryName     string  `json:"entryName"     yaml:"entryName"`
+			Document      int     `json:"document"      yaml:"document"`
+			APIVersion    string  `json:"apiVersion"    yaml:"apiVersion"`
+			Kind          string  `json:"kind"          yaml:"kind"`
+			Namespace     *string `json:"namespace"     yaml:"namespace"`
+			Name          string  `json:"name"          yaml:"name"`
+			FieldPath     string  `json:"fieldPath"     yaml:"fieldPath"`
+			ContainerType string  `json:"containerType" yaml:"containerType"`
+			ContainerName string  `json:"containerName" yaml:"containerName"`
+		} `json:"sources" yaml:"sources"`
+	} `json:"images"        yaml:"images"`
+	Warnings []string `json:"warnings"      yaml:"warnings"`
+	Errors   []string `json:"errors"        yaml:"errors"`
+}
+
+func TestAppImagesStructuredOutput(t *testing.T) {
+	chartYAML := `apiVersion: v2
+name: mychart
+version: 0.1.0
+annotations:
+  artifacthub.io/images: |
+    - name: privatebin
+      image: privatebin/nginx-fpm-alpine:2.1.1
+`
+	repoDir, appDir := newLocalTestApp(t, chartYAML)
+	rendered := `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: privatebin
+spec:
+  template:
+    spec:
+      containers:
+        - name: privatebin
+          image: privatebin/nginx-fpm-alpine:2.1.1
+`
+
+	for _, format := range []string{"json", "yaml"} {
+		t.Run(format, func(t *testing.T) {
+			runner := testutil.NewStubRunner(t).HelmGitDefaults(repoDir, "apps/myapp/")
+			helmTemplateStream(runner, rendered)
+
+			var stdout bytes.Buffer
+			cmd := &AppImagesCmd{Path: appDir, Kubeconform: false, Output: format}
+			if err := cmd.Run(&Globals{
+				KubeVersion: "1.34",
+				Stdout:      &stdout,
+				Stderr:      io.Discard,
+			}); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			var report appImagesReportTest
+			switch format {
+			case "json":
+				if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+					t.Fatalf("invalid JSON output: %v\n%s", err, stdout.String())
+				}
+			case "yaml":
+				if err := yaml.Unmarshal(stdout.Bytes(), &report); err != nil {
+					t.Fatalf("invalid YAML output: %v\n%s", err, stdout.String())
+				}
+			}
+
+			if report.SchemaVersion != 1 {
+				t.Errorf("schemaVersion = %d, want 1", report.SchemaVersion)
+			}
+			if report.App.Path != "apps/myapp" {
+				t.Errorf("app.path = %q, want apps/myapp", report.App.Path)
+			}
+			absAppDir, _ := filepath.Abs(appDir)
+			if report.App.AbsolutePath != absAppDir {
+				t.Errorf("app.absolutePath = %q, want %q", report.App.AbsolutePath, absAppDir)
+			}
+			if report.App.RepoRoot != repoDir {
+				t.Errorf("app.repoRoot = %q, want %q", report.App.RepoRoot, repoDir)
+			}
+			if report.App.ConfigFile != "apps/myapp/config.yaml" {
+				t.Errorf("app.configFile = %q", report.App.ConfigFile)
+			}
+			if report.App.ConfigType != "yaml" {
+				t.Errorf("app.configType = %q", report.App.ConfigType)
+			}
+
+			if report.Chart.Name != "mychart" || report.Chart.Version != "0.1.0" {
+				t.Errorf("unexpected chart metadata: %+v", report.Chart)
+			}
+			if report.Chart.SourceType != "local" || report.Chart.Reference != "mychart" {
+				t.Errorf("unexpected chart source: %+v", report.Chart)
+			}
+			if report.Chart.ReleaseName != "myapp-apps" || report.Chart.Namespace != "myapp-apps" {
+				t.Errorf("unexpected chart identity: %+v", report.Chart)
+			}
+
+			if len(report.Images) != 1 || len(report.Images[0].Sources) != 2 {
+				t.Fatalf("unexpected images: %+v", report.Images)
+			}
+			if report.Images[0].Image != "privatebin/nginx-fpm-alpine:2.1.1" {
+				t.Errorf("unexpected image: %+v", report.Images[0])
+			}
+
+			chartSource := report.Images[0].Sources[0]
+			if chartSource.Type != "chart.yaml" ||
+				chartSource.Annotation != "artifacthub.io/images" ||
+				chartSource.EntryName != "privatebin" {
+				t.Errorf("unexpected chart source: %+v", chartSource)
+			}
+
+			manifestSource := report.Images[0].Sources[1]
+			if manifestSource.Type != "manifest" ||
+				manifestSource.Document != 1 ||
+				manifestSource.APIVersion != "apps/v1" ||
+				manifestSource.Kind != "Deployment" ||
+				manifestSource.Namespace != nil ||
+				manifestSource.Name != "privatebin" ||
+				manifestSource.FieldPath != "spec.template.spec.containers[0].image" ||
+				manifestSource.ContainerType != "containers" ||
+				manifestSource.ContainerName != "privatebin" {
+				t.Errorf("unexpected manifest source: %+v", manifestSource)
+			}
+
+			if len(report.Warnings) != 0 || len(report.Errors) != 0 {
+				t.Errorf("expected empty warnings/errors: %+v %+v", report.Warnings, report.Errors)
+			}
+		})
 	}
 }
 

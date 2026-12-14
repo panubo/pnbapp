@@ -258,7 +258,14 @@ Resolves the app's chart from `config.yaml` or legacy `config.sh`, renders it th
 1. The chart's `artifacthub.io/images` annotation in `Chart.yaml`.
 2. The rendered output: every YAML document is walked recursively for `image: <string>` values.
 
-The table has `IMAGE` and `SOURCE` columns. `SOURCE` identifies the `Chart.yaml` annotation entry or the rendered Kubernetes resource (kind/name) where the image was found.
+The default table has `IMAGE` and `SOURCE` columns. `SOURCE` identifies the `Chart.yaml` annotation entry or the rendered Kubernetes resource (kind/name) where the image was found.
+
+`--output` / `-o` selects the output format: `table` (default), `json`, or `yaml`. Structured output uses schema version 1 and includes:
+
+- `app`: app path, absolute path, git repo root, config file path, and config type (`yaml` or `shell`). Paths are relative to the repo root where applicable.
+- `chart`: chart name/version from `Chart.yaml`, source type (`http`, `oci`, `local`, or `helm-repo`), repository/reference, and resolved release name/namespace.
+- `images`: images grouped by reference, each with structured sources (`chart.yaml` annotation entries or rendered manifest resources, field paths, and container details).
+- `warnings` / `errors`: currently empty arrays for successful runs; warnings and errors are still printed to stderr.
 
 ```bash
 # List images used by the app in the current directory
@@ -266,6 +273,10 @@ pnbapp app images
 
 # List images for a specific app
 pnbapp app images apps/prod/myapp
+
+# Emit a structured JSON or YAML report
+pnbapp app images apps/prod/myapp --output json
+pnbapp app images apps/prod/myapp -o yaml
 ```
 
 ### `pnbapp diff git`
